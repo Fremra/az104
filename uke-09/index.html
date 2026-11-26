@@ -83,8 +83,8 @@
       <thead><tr><th>Modul</th><th class="tall">Min</th><th class="tall">Øvelser</th><th class="tall">Module assessment</th></tr></thead>
       <tbody>
         <tr><td><a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/training/modules/intro-to-azure-backup/">Introduction to Azure Backup</a></td><td class="tall">18</td><td class="tall">–</td><td class="tall"><a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/training/modules/intro-to-azure-backup/5-knowledge-check">Åpne</a></td></tr>
-        <tr><td><a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/training/modules/protect-virtual-machines-with-azure-backup/">Protect your virtual machines by using Azure Backup</a></td><td class="tall">35</td><td class="tall">2</td><td class="tall">–</td></tr>
-        <tr><td><a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/training/modules/monitor-azure-vm-using-diagnostic-data/">Monitor your Azure virtual machines with Azure Monitor</a></td><td class="tall">35</td><td class="tall">–</td><td class="tall">–</td></tr>
+        <tr><td><a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/training/modules/protect-virtual-machines-with-azure-backup/">Protect your virtual machines by using Azure Backup</a></td><td class="tall">35</td><td class="tall">2</td><td class="tall"><a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/training/modules/protect-virtual-machines-with-azure-backup/">Åpne</a></td></tr>
+        <tr><td><a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/training/modules/monitor-azure-vm-using-diagnostic-data/">Monitor your Azure virtual machines with Azure Monitor</a></td><td class="tall">35</td><td class="tall">–</td><td class="tall"><a target="_blank" rel="noopener" href="https://learn.microsoft.com/en-us/training/modules/monitor-azure-vm-using-diagnostic-data/">Åpne</a></td></tr>
       </tbody>
       <tfoot><tr><td>3 moduler</td><td class="tall">88</td><td></td><td></td></tr></tfoot>
     </table>
@@ -376,7 +376,7 @@ $VMID = az vm show -g $RG -n vm-uke09 --query id -o tsv
 $DCR = az monitor data-collection rule show -g $RG -n dcr-vminsights --query id -o tsv
 az monitor data-collection rule association create -n vminsights --rule-id $DCR --resource $VMID --query name -o tsv</code></pre>
   <p>
-    Agenten logger inn med VM-ens managed identity. Portalen slår den på for deg, men med <code>az</code> må du gjøre
+    Agenten logger inn med VM-ens managed identity. Portalen slår på identiteten for deg, men med <code>az</code> må du gjøre
     det selv. Ellers kommer det ingen data. Regelen heter noe annet i portalen, men innholdet er det samme:
     VM insights-tellerne går til tabellen <code>InsightsMetrics</code>.
   </p>
@@ -437,7 +437,7 @@ az site-recovery protected-item create -g $DR --vault-name rsv-uke09-dr --fabric
 
   <h4>4. Recovery Services vault og backup policy</h4>
   <p>
-    <b>Hvorfor:</b> Azure Backup tar backup av VM-er til en Recovery Services vault i samme region som VM-en, og
+    <b>Hvorfor:</b> Azure Backup tar backup av en VM til en Recovery Services vault i samme region som VM-en, og
     policyen bestemmer når backupen tas og hvor lenge den beholdes. Med instant restore beholdes snapshotene noen
     dager ved siden av vaulten, og da går restore raskt. Lagringsredundansen kan bare endres før den første backupen.
     Soft delete kan ikke lenger slås av på nye vaults, så slettet backup kan hentes tilbake i 14 dager.
@@ -446,8 +446,8 @@ az site-recovery protected-item create -g $DR --vault-name rsv-uke09-dr --fabric
     <b>Oppgave:</b> lag vaulten <code>rsv-uke09</code> i <code>rg-uke09</code>. Sett <b>Storage replication type</b>
     til <i>Locally-redundant</i> under <b>Settings → Properties → Backup Configuration</b>. Lag policyen
     <code>daglig</code> under <b>Manage → Backup policies</b>: <i>Azure Virtual Machine</i>, <i>Enhanced</i>, daglig
-    backup kl. 21.00, instant restore i to dager og oppbevaring i sju dager. Slå så på backup av <code>vm-uke09</code>
-    med policyen fra <b>+ Backup</b> i oversikten, og kjør <b>Backup now</b> på VM-en under <b>Protected items →
+    backup kl. 21.00, instant restore i to dager og oppbevaring i sju dager. Velg så <b>+ Backup</b> i
+    oversikten, slå på backup av <code>vm-uke09</code> med policyen, og kjør <b>Backup now</b> på VM-en under <b>Protected items →
     Backup items</b>. Lag til slutt diagnostic settingen <code>til-log-uke09</code> på vaulten under <b>Monitoring →
     Diagnostic settings</b>: alle logger til <code>log-uke09</code>, med <i>Resource specific</i>, som backup reports
     trenger.
@@ -482,8 +482,8 @@ $RSV = az backup vault show -g $RG -n rsv-uke09 --query id -o tsv
 az monitor diagnostic-settings create -n til-log-uke09 --resource $RSV --workspace $WS --export-to-resource-specific true `
   --logs "[{categoryGroup:allLogs,enabled:true}]" --query name -o tsv</code></pre>
   <p>
-    Policyen tar utgangspunkt i <code>EnhancedPolicy</code>, som følger med vaulten, og endrer tidsplan og
-    oppbevaring. Advarselen om dato uten tidssone fra <code>backup-now</code> kan du se bort fra.
+    Kommandoene tar utgangspunkt i <code>EnhancedPolicy</code>, som følger med vaulten, og endrer tidsplan og
+    oppbevaring. Advarselen fra <code>backup-now</code> om dato uten tidssone kan du se bort fra.
   </p>
   </div></details>
 
@@ -540,7 +540,7 @@ az monitor metrics list --resource $VMID --metric "Percentage CPU" --interval PT
   <p>
     <b>Hvorfor:</b> en alert rule overvåker et signal, som en metric, en loggspørring eller Activity log, og lager en
     alert når betingelsen slår til. Action groupen bestemmer hva som skjer da: e-post, SMS, webhook, Logic App og så
-    videre. En alert processing rule endrer handlingene for alerts som har fyrt, for eksempel ved å holde varslene
+    videre. En alert processing rule endrer handlingene for alerts som er utløst, for eksempel ved å holde varslene
     tilbake i et vedlikeholdsvindu, uten at du rører selve regelen.
   </p>
   <p>
@@ -551,7 +551,7 @@ az monitor metrics list --resource $VMID --metric "Percentage CPU" --interval PT
     notifications</i>, og start VM-en på nytt igjen.
   </p>
   <p>
-    Alerten fyrer begge gangene og vises under <b>Monitor → Alerts</b>, men bare den første gir e-post. I testen kom
+    Alerten utløses begge gangene og vises under <b>Monitor → Alerts</b>, men bare den første gir e-post. I testen kom
     alerten fem minutter etter omstarten. Uten statusfilteret gir én omstart tre alerts, én for hver status omstarten
     får i Activity log.
   </p>
@@ -607,8 +607,8 @@ az monitor log-analytics query -w $WSID -o table `
 
   <h4>9. Restore av VM-en</h4>
   <p>
-    <b>Hvorfor:</b> fra et restore point kan du lage en ny VM, gjenopprette bare diskene, erstatte disken på VM-en som
-    står, eller hente enkeltfiler med file recovery. Restore points som fortsatt ligger som snapshot, gjenopprettes
+    <b>Hvorfor:</b> fra et restore point kan du lage en ny VM, gjenopprette bare diskene, erstatte disken på den
+    eksisterende VM-en, eller hente enkeltfiler med file recovery. Restore points som fortsatt ligger som snapshot, gjenopprettes
     raskest. En ny VM er det tryggeste valget i en test, fordi originalen står urørt.
   </p>
   <p>
@@ -618,7 +618,7 @@ az monitor log-analytics query -w $WSID -o table `
     bruk storage accounten fra steg 1 som staging location.
   </p>
   <p>
-    I testen tok restore-jobben rundt to minutter, og <code>vm-uke09-ny</code> var i gang med den neste ledige IP-en i
+    I testen tok restore-jobben rundt to minutter, og <code>vm-uke09-ny</code> kjørte med den neste ledige IP-en i
     subnettet.
   </p>
   <details><summary>Vis kommando</summary><div>
@@ -672,7 +672,7 @@ az rest --method post --url "https://management.azure.com$PI/testFailoverCleanup
         <tr><td><b>Backup now</b> er grå</td><td>Jobben som slår på backup, er ikke ferdig. Vent til den står som <i>Completed</i> under <b>Backup jobs</b></td></tr>
         <tr><td>Ingen restore points i steg 9</td><td>Snapshotet fra steg 4 er ikke ferdig. Følg jobben under <b>Backup jobs</b></td></tr>
         <tr><td><b>Test failover</b> er grå</td><td>Den første replikeringen er ikke ferdig. Statusen skal være <i>Protected</i></td></tr>
-        <tr><td>Ingen e-post i steg 7</td><td>Activity log-alerts kommer med noen minutters forsinkelse. Sjekk søppelposten, og se under <b>Monitor → Alerts</b> om alerten har fyrt</td></tr>
+        <tr><td>Ingen e-post i steg 7</td><td>Activity log-alerts kommer med noen minutters forsinkelse. Sjekk søppelposten, og se under <b>Monitor → Alerts</b> om alerten er utløst</td></tr>
         <tr><td>Spørringene i steg 8 gir ingen rader</td><td>Dataene kommer med noen minutters forsinkelse. <code>AzureActivity</code> har bare hendelser fra etter at eksporten kom i gang, og det tok et kvarter i testen</td></tr>
         <tr><td>En resource group blir ikke slettet</td><td>Backupen eller replikeringen er ikke slått av. Kjør linjene i <a href="#opprydding">Opprydding</a> på nytt</td></tr>
         <tr><td>Variablene er tomme</td><td>Nytt vindu, eller Cloud Shell har lukket sesjonen. Gå til mappa igjen med <code>cd uke-09</code>, og kjør linjene fra <b>Før møtet</b> på nytt</td></tr>
@@ -730,7 +730,7 @@ $RG, $DR, "AzureBackupRG_swedencentral_1" | ForEach-Object { az group delete --n
 <pre><code>az group list -o table</code></pre>
   <p>
     Står <code>AzureBackupRG_swedencentral_1</code> der igjen, gikk backupjobben fortsatt da du stoppet backupen. Slett
-    den på nytt. <code>NetworkWatcherRG</code> blir stående. Den koster ingenting.
+    resource groupen på nytt. <code>NetworkWatcherRG</code> blir stående. Den koster ingenting.
   </p>
 </section>
 
