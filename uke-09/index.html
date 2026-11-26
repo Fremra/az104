@@ -48,6 +48,10 @@
   </div>
 </div>
 
+  <div class="callout info">Learn-stien har ingen modul om Site Recovery, Backup vault, alert processing rules eller diagnostic settings. Labben tar alle fire. Duffy 166 er en lab om load balancer og Application Gateway, som hører til uke 8.</div>
+
+  <div class="callout warn">Tre Windows-VM-er og NAT gatewayen koster rundt 0,60 USD i timen til sammen. Slett alt før vi går.</div>
+
 <!-- ======================================================================
      Forberedelse
      ====================================================================== -->
@@ -93,10 +97,601 @@
      ====================================================================== -->
 <section id="lab">
   <div class="eyebrow">Lab · 60 min</div>
-  <h2>Lab</h2>
-  <div class="callout info">
-    Labben i møtet er Learn-øvelsene over. Alle bygger samtidig i sin egen subscription.
-    Lager temaeieren en egen veiledning eller fasit, kommer den her.
+  <h2>Backup, Site Recovery og Azure Monitor</h2>
+  <p class="section-lead">
+    Learn-øvelsene dekker bare en del av studieguiden, så her er en egen lab. Backup, Site Recovery og loggene bruker
+    lang tid i bakgrunnen, så labben setter dem opp først og tar resten mens de går. Hvert steg er en oppgave du løser
+    i portalen. Står du fast, eller vil du sjekke resultatet, ligger kommandoen under <b>Vis kommando</b>. VM-en kjører
+    Windows, så tester inne i den gjør du med run command og <i>RunPowerShellScript</i>. Går tiden fra deg, hopp over
+    steg 5. Fasiten ligger <a href="#fasit">under labben</a>.
+  </p>
+
+  <h3>Før møtet</h3>
+  <p>
+    Samme oppsett som i <a href="../uke-02/#lab">uke 2</a>: portalen i et privat vindu med lab-brukeren, og
+    <code>az</code> lokalt med kursprofilen eller i Cloud Shell. Lag en mappe til labben, og sett variablene:
+  </p>
+<pre><code>mkdir uke-09
+cd uke-09
+$RG = "rg-uke09"
+$DR = "rg-uke09-dr"
+$L = "swedencentral"
+$L2 = "denmarkeast"</code></pre>
+  <p>
+    Registrer også resource providerne som labben bruker. Er en provider registrert fra før, skjer det ingenting.
+    Ellers tar registreringen et par minutter.
+  </p>
+<pre><code>"Microsoft.Network","Microsoft.Compute","Microsoft.DevTestLab","Microsoft.Storage","Microsoft.Insights","Microsoft.OperationalInsights","Microsoft.AlertsManagement","Microsoft.RecoveryServices","Microsoft.DataProtection" | ForEach-Object {
+  az provider register --namespace $_
+}</code></pre>
+  <p>
+    Flere av kommandoene under <b>Vis kommando</b> trenger utvidelser til <code>az</code>. Linja under lar
+    <code>az</code> installere dem selv første gang de trengs:
+  </p>
+<pre><code>az config set extension.use_dynamic_install=yes_without_prompt extension.dynamic_install_allow_preview=true</code></pre>
+
+  <h3>Del A — Oppsett som tar tid (ca. 25 min)</h3>
+
+  <h4>1. VM i Bicep</h4>
+  <p>
+    <b>Hvorfor:</b> labben trenger én VM som vi tar backup av, replikerer og overvåker. Site Recovery støtter bare
+    Linux-kjerner som agenten kjenner fra før, og de nyeste Ubuntu-bildene har kjerner den ikke kjenner ennå. Derfor
+    kjører VM-en Windows Server. Subnettet er privat, men agentene for backup, Site Recovery og Azure Monitor må nå
+    offentlige endepunkter. En NAT gateway, som i <a href="../uke-08/#lab">uke 8</a>, gir VM-en vei ut.
+  </p>
+  <p>
+    <b>Oppgave:</b> lag <code>rg-uke09</code> i Sweden Central, og deploy fila under. Den lager <code>vnet-uke09</code>
+    med subnettet <code>vm</code>, NAT gatewayen <code>ng-uke09</code>, VM-en <code>vm-uke09</code> uten public IP,
+    workspacen <code>log-uke09</code> og en storage account som begynner på <code>stuke09</code>. VM-en slår seg av
+    kl. 20.
+  </p>
+<pre><code>@'
+@description('Størrelsen på VM-en')
+param vmSize string = 'Standard_D2als_v6'
+
+@description('Brukernavnet til administratoren')
+param adminUsername string = 'azureuser'
+
+@secure()
+@description('Passordet til administratoren. Vi logger ikke inn på VM-en, så du trenger det ikke')
+param adminPassword string = 'Az-${newGuid()}'
+
+resource pip 'Microsoft.Network/publicIPAddresses@2024-05-01' = {
+  name: 'pip-ng'
+  location: resourceGroup().location
+  sku: {
+    name: 'Standard'
+  }
+  properties: {
+    publicIPAllocationMethod: 'Static'
+  }
+}
+
+@description('NAT gatewayen gir VM-en vei ut. Agentene for backup, Site Recovery og Azure Monitor sender data til offentlige endepunkter')
+resource ng 'Microsoft.Network/natGateways@2024-05-01' = {
+  name: 'ng-uke09'
+  location: resourceGroup().location
+  sku: {
+    name: 'Standard'
+  }
+  properties: {
+    publicIpAddresses: [
+      {
+        id: pip.id
+      }
+    ]
+  }
+}
+
+resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
+  name: 'vnet-uke09'
+  location: resourceGroup().location
+  properties: {
+    addressSpace: {
+      addressPrefixes: [ '10.9.0.0/16' ]
+    }
+    subnets: [
+      {
+        name: 'vm'
+        properties: {
+          addressPrefix: '10.9.1.0/24'
+          defaultOutboundAccess: false
+          natGateway: {
+            id: ng.id
+          }
+        }
+      }
+    ]
+  }
+}
+
+resource nic 'Microsoft.Network/networkInterfaces@2024-05-01' = {
+  name: 'vm-uke09-nic'
+  location: resourceGroup().location
+  properties: {
+    ipConfigurations: [
+      {
+        name: 'ipconfig1'
+        properties: {
+          privateIPAllocationMethod: 'Static'
+          privateIPAddress: '10.9.1.4'
+          subnet: {
+            id: vnet.properties.subnets[0].id
+          }
+        }
+      }
+    ]
+  }
+}
+
+@description('VM-en kjører Windows Server, fordi Site Recovery ikke støtter kjernene i de nyeste Ubuntu-bildene')
+resource vm 'Microsoft.Compute/virtualMachines@2024-07-01' = {
+  name: 'vm-uke09'
+  location: resourceGroup().location
+  properties: {
+    hardwareProfile: {
+      vmSize: vmSize
+    }
+    osProfile: {
+      computerName: 'vm-uke09'
+      adminUsername: adminUsername
+      adminPassword: adminPassword
+    }
+    storageProfile: {
+      imageReference: {
+        publisher: 'MicrosoftWindowsServer'
+        offer: 'WindowsServer'
+        sku: '2022-datacenter-azure-edition-smalldisk'
+        version: 'latest'
+      }
+      osDisk: {
+        name: 'vm-uke09-osdisk'
+        createOption: 'FromImage'
+        deleteOption: 'Delete'
+        managedDisk: {
+          storageAccountType: 'StandardSSD_LRS'
+        }
+      }
+    }
+    networkProfile: {
+      networkInterfaces: [
+        {
+          id: nic.id
+          properties: {
+            deleteOption: 'Delete'
+          }
+        }
+      ]
+    }
+  }
+}
+
+resource autoShutdown 'Microsoft.DevTestLab/schedules@2018-09-15' = {
+  name: 'shutdown-computevm-vm-uke09'
+  location: resourceGroup().location
+  properties: {
+    status: 'Enabled'
+    taskType: 'ComputeVmShutdownTask'
+    dailyRecurrence: {
+      time: '2000'
+    }
+    timeZoneId: 'W. Europe Standard Time'
+    targetResourceId: vm.id
+    notificationSettings: {
+      status: 'Disabled'
+    }
+  }
+}
+
+@description('Log Analytics-workspacen som loggene og VM insights skriver til')
+resource logg 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: 'log-uke09'
+  location: resourceGroup().location
+  properties: {
+    sku: {
+      name: 'PerGB2018'
+    }
+    retentionInDays: 30
+  }
+}
+
+@description('Storage accounten er cache for Site Recovery og staging location når du gjenoppretter VM-en')
+resource st 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: 'stuke09${uniqueString(resourceGroup().id)}'
+  location: resourceGroup().location
+  sku: {
+    name: 'Standard_LRS'
+  }
+  kind: 'StorageV2'
+  properties: {
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+  }
+}
+'@ | Set-Content main.bicep -Encoding utf8</code></pre>
+<pre><code>az group create --name $RG --location $L --query properties.provisioningState -o tsv
+az deployment group create -g $RG --name vm --template-file main.bicep --query properties.provisioningState -o tsv</code></pre>
+  <p>
+    Deployen tok i underkant av to minutter i testen. Kjør så linja under på <code>vm-uke09</code> med
+    <b>Operations → Run command → RunPowerShellScript</b>.
+  </p>
+<pre><code>(Invoke-WebRequest https://ifconfig.me -UseBasicParsing).Content</code></pre>
+  <p>
+    Du skal få IP-en til <code>pip-ng</code>, som er adressen VM-en går ut med. Den første run commanden tok rundt
+    to minutter i testen.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>az network public-ip show -g $RG -n pip-ng --query ipAddress -o tsv
+az vm run-command invoke -g $RG -n vm-uke09 --command-id RunPowerShellScript `
+  --scripts "(Invoke-WebRequest https://ifconfig.me -UseBasicParsing).Content" --query "value[0].message" -o tsv</code></pre>
+  </div></details>
+
+  <h4>2. Activity log og VM insights</h4>
+  <p>
+    <b>Hvorfor:</b> metrics samles automatisk, men logger må du selv sende et sted. En diagnostic setting sender
+    Activity log eller resource logs til en Log Analytics workspace, en storage account eller en event hub. Activity
+    log beholdes i 90 dager uansett, men bare i en workspace kan du spørre i den sammen med andre logger. VM insights
+    installerer Azure Monitor Agent og en data collection rule som samler ytelsesdata fra innsiden av VM-en. Det tar
+    tid før dataene kommer, så vi slår begge på nå og spør i dem i steg 8.
+  </p>
+  <p>
+    <b>Oppgave:</b> åpne <b>Monitor → Activity log → Export Activity Logs</b>, og lag diagnostic settingen
+    <code>til-log-uke09</code>, som sender kategorien <i>Administrative</i> til <code>log-uke09</code>. Åpne så
+    <code>vm-uke09</code> og <b>Monitoring → Insights</b>, og slå på VM insights med <code>log-uke09</code>.
+  </p>
+  <p>
+    I testen kom de første hendelsene fra Activity log et kvarter etter at diagnostic settingen ble laget. Agenten var
+    på plass etter tre minutter, og ytelsesdataene kom fire minutter etter det.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>$WS = az monitor log-analytics workspace show -g $RG -n log-uke09 --query id -o tsv
+az monitor diagnostic-settings subscription create -n til-log-uke09 --location $L --workspace $WS `
+  --logs "[{category:Administrative,enabled:true}]" --query name -o tsv
+@"
+{
+  "location": "$L",
+  "properties": {
+    "dataSources": {
+      "performanceCounters": [
+        {
+          "name": "vminsights",
+          "streams": [ "Microsoft-InsightsMetrics" ],
+          "samplingFrequencyInSeconds": 60,
+          "counterSpecifiers": [ "\\VmInsights\\DetailedMetrics" ]
+        }
+      ]
+    },
+    "destinations": {
+      "logAnalytics": [ { "name": "log-uke09", "workspaceResourceId": "$WS" } ]
+    },
+    "dataFlows": [ { "streams": [ "Microsoft-InsightsMetrics" ], "destinations": [ "log-uke09" ] } ]
+  }
+}
+"@ | Set-Content dcr.json
+az monitor data-collection rule create -g $RG -n dcr-vminsights -l $L --rule-file dcr.json --query provisioningState -o tsv
+az vm identity assign -g $RG -n vm-uke09 -o none
+az vm extension set -g $RG --vm-name vm-uke09 -n AzureMonitorWindowsAgent --publisher Microsoft.Azure.Monitor --enable-auto-upgrade true `
+  --query provisioningState -o tsv
+$VMID = az vm show -g $RG -n vm-uke09 --query id -o tsv
+$DCR = az monitor data-collection rule show -g $RG -n dcr-vminsights --query id -o tsv
+az monitor data-collection rule association create -n vminsights --rule-id $DCR --resource $VMID --query name -o tsv</code></pre>
+  <p>
+    Agenten logger inn med VM-ens managed identity. Portalen slår den på for deg, men med <code>az</code> må du gjøre
+    det selv. Ellers kommer det ingen data. Regelen heter noe annet i portalen, men innholdet er det samme:
+    VM insights-tellerne går til tabellen <code>InsightsMetrics</code>.
+  </p>
+  </div></details>
+
+  <h4>3. Site Recovery til Denmark East</h4>
+  <p>
+    <b>Hvorfor:</b> Site Recovery replikerer VM-ens disker fortløpende til en annen region. Faller kilderegionen ut,
+    starter du VM-en i målregionen. Vaulten kan stå i alle regioner unntatt kilderegionen, så vi legger den i
+    målregionen. Denmark East er en av få regioner der subscriptionene våre kan bruke VM-størrelsen i labben. Første
+    replikering tar lang tid, så vi starter den nå og tester failover i steg 10.
+  </p>
+  <p>
+    <b>Oppgave:</b> lag resource groupen <code>rg-uke09-dr</code> og Recovery Services vaulten
+    <code>rsv-uke09-dr</code>, begge i Denmark East. Åpne vaulten, velg <b>Enable Site Recovery</b> og så
+    <b>Enable replication</b> under <i>Azure virtual machines</i>. Velg Sweden Central, <code>rg-uke09</code> og
+    <code>vm-uke09</code>. Under <b>Replication settings</b> velger du <code>rg-uke09-dr</code> som target resource
+    group og lager et nytt failover-VNet. Under <b>Storage</b> velger du storage accounten fra steg 1 som cache
+    storage. Behold standardpolicyen, og start replikeringen.
+  </p>
+  <p>
+    I testen tok jobben <i>Enable replication</i> rundt åtte minutter, og den første replikeringen 20 minutter til.
+    Følg med under <b>Replicated items</b>.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+  <p>
+    Portalen gjør alt i én veiviser. Med <code>az</code> lager du hver del selv: en fabric og en protection container
+    per region, en policy og en mapping mellom containerne. Det tok rundt 16 minutter i testen.
+  </p>
+<pre><code>az group create --name $DR --location $L2 --query properties.provisioningState -o tsv
+az backup vault create -g $DR -n rsv-uke09-dr -l $L2 --query properties.provisioningState -o tsv
+$L, $L2 | ForEach-Object {
+  az site-recovery fabric create -g $DR --vault-name rsv-uke09-dr -n $_ --custom-details "{azure:{location:$_}}" --query name -o tsv
+  az site-recovery protection-container create -g $DR --vault-name rsv-uke09-dr --fabric-name $_ -n "$_-container" `
+    --provider-input "[{instance-type:A2A}]" --query name -o tsv
+}
+az site-recovery policy create -g $DR --vault-name rsv-uke09-dr -n 24-timer `
+  --provider-input "{a2a:{multi-vm-sync-status:Disable,recovery-point-history:1440,crash-consistent-frequency-in-minutes:5,app-consistent-frequency-in-minutes:240}}" `
+  --query name -o tsv
+$POL = az site-recovery policy show -g $DR --vault-name rsv-uke09-dr -n 24-timer --query id -o tsv
+$TC = az site-recovery protection-container show -g $DR --vault-name rsv-uke09-dr --fabric-name $L2 -n "$L2-container" --query id -o tsv
+az site-recovery protection-container mapping create -g $DR --vault-name rsv-uke09-dr --fabric-name $L --protection-container "$L-container" `
+  -n "$L-til-$L2" --policy-id $POL --target-container $TC --provider-input "{a2a:{agent-auto-update-status:Disabled}}" --query name -o tsv
+az network vnet create -g $DR -n vnet-uke09-dr -l $L2 --address-prefixes 10.9.0.0/16 --subnet-name vm --subnet-prefixes 10.9.1.0/24 `
+  --query newVNet.provisioningState -o tsv
+$VMID = az vm show -g $RG -n vm-uke09 --query id -o tsv
+$DISK = az vm show -g $RG -n vm-uke09 --query storageProfile.osDisk.managedDisk.id -o tsv
+$ST = az storage account list -g $RG --query [0].id -o tsv
+$DRID = az group show -n $DR --query id -o tsv
+$NET = az network vnet show -g $DR -n vnet-uke09-dr --query id -o tsv
+az site-recovery protected-item create -g $DR --vault-name rsv-uke09-dr --fabric-name $L --protection-container "$L-container" -n vm-uke09 `
+  --policy-id $POL --provider-details "{a2a:{fabric-object-id:$VMID,vm-managed-disks:[{disk-id:$DISK,primary-staging-azure-storage-account-id:$ST,recovery-resource-group-id:$DRID}],recovery-azure-network-id:$NET,recovery-container-id:$TC,recovery-resource-group-id:$DRID,recovery-subnet-name:vm}}" `
+  --query properties.protectionStateDescription -o tsv</code></pre>
+  <p>Følg replikeringen med denne:</p>
+<pre><code>az site-recovery protected-item show -g $DR --vault-name rsv-uke09-dr --fabric-name $L --protection-container "$L-container" -n vm-uke09 `
+  --query "properties.{status:protectionStateDescription, helse:replicationHealth}" -o table</code></pre>
+  </div></details>
+
+  <h4>4. Recovery Services vault og backup policy</h4>
+  <p>
+    <b>Hvorfor:</b> Azure Backup tar backup av VM-er til en Recovery Services vault i samme region som VM-en, og
+    policyen bestemmer når backupen tas og hvor lenge den beholdes. Med instant restore beholdes snapshotene noen
+    dager ved siden av vaulten, og da går restore raskt. Lagringsredundansen kan bare endres før den første backupen.
+    Soft delete kan ikke lenger slås av på nye vaults, så slettet backup kan hentes tilbake i 14 dager.
+  </p>
+  <p>
+    <b>Oppgave:</b> lag vaulten <code>rsv-uke09</code> i <code>rg-uke09</code>. Sett <b>Storage replication type</b>
+    til <i>Locally-redundant</i> under <b>Settings → Properties → Backup Configuration</b>. Lag policyen
+    <code>daglig</code> under <b>Manage → Backup policies</b>: <i>Azure Virtual Machine</i>, <i>Enhanced</i>, daglig
+    backup kl. 21.00, instant restore i to dager og oppbevaring i sju dager. Slå så på backup av <code>vm-uke09</code>
+    med policyen fra <b>+ Backup</b> i oversikten, og kjør <b>Backup now</b> på VM-en under <b>Protected items →
+    Backup items</b>. Lag til slutt diagnostic settingen <code>til-log-uke09</code> på vaulten under <b>Monitoring →
+    Diagnostic settings</b>: alle logger til <code>log-uke09</code>, med <i>Resource specific</i>, som backup reports
+    trenger.
+  </p>
+  <p>
+    I testen tok det rundt to minutter å slå på backupen. Snapshotet tok rundt 20 minutter, og overføringen til vaulten
+    like lenge. Restore i steg 9 trenger bare snapshotet. Følg jobben under <b>Monitoring → Backup jobs</b>.
+    Snapshotene havner i resource groupen <code>AzureBackupRG_swedencentral_1</code>, som Azure Backup lager selv.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>az backup vault create -g $RG -n rsv-uke09 -l $L --query properties.provisioningState -o tsv
+az backup vault update -g $RG -n rsv-uke09 --backup-storage-redundancy LocallyRedundant `
+  --query properties.redundancySettings.standardTierStorageRedundancy -o tsv
+$P = az backup policy show -g $RG -v rsv-uke09 -n EnhancedPolicy | ConvertFrom-Json
+$TID = "2026-11-30T21:00:00Z"
+$P.name = "daglig"
+$P.properties.timeZone = "W. Europe Standard Time"
+$P.properties.schedulePolicy.scheduleRunFrequency = "Daily"
+$P.properties.schedulePolicy.hourlySchedule = $null
+$P.properties.schedulePolicy.dailySchedule = @{ scheduleRunTimes = @($TID) }
+$P.properties.retentionPolicy.dailySchedule.retentionTimes = @($TID)
+$P.properties.retentionPolicy.dailySchedule.retentionDuration.count = 7
+$P | ConvertTo-Json -Depth 10 | Set-Content daglig.json
+az backup policy create -g $RG -v rsv-uke09 -n daglig --backup-management-type AzureIaasVM --policy daglig.json --query name -o tsv
+$VMID = az vm show -g $RG -n vm-uke09 --query id -o tsv
+az backup protection enable-for-vm -g $RG -v rsv-uke09 --vm $VMID --policy-name daglig --query properties.status -o tsv
+az backup protection backup-now -g $RG -v rsv-uke09 -c vm-uke09 -i vm-uke09 --backup-management-type AzureIaasVM `
+  --retain-until 07-12-2026 --query properties.status -o tsv
+az backup job list -g $RG -v rsv-uke09 --query "[].{jobb:properties.operation, status:properties.status, start:properties.startTime}" -o table
+$WS = az monitor log-analytics workspace show -g $RG -n log-uke09 --query id -o tsv
+$RSV = az backup vault show -g $RG -n rsv-uke09 --query id -o tsv
+az monitor diagnostic-settings create -n til-log-uke09 --resource $RSV --workspace $WS --export-to-resource-specific true `
+  --logs "[{categoryGroup:allLogs,enabled:true}]" --query name -o tsv</code></pre>
+  <p>
+    Policyen tar utgangspunkt i <code>EnhancedPolicy</code>, som følger med vaulten, og endrer tidsplan og
+    oppbevaring. Advarselen om dato uten tidssone fra <code>backup-now</code> kan du se bort fra.
+  </p>
+  </div></details>
+
+  <h4>5. Backup vault</h4>
+  <p>
+    <b>Hvorfor:</b> Backup vault er den nyere vaulttypen. Den beskytter blant annet managed disks, blobs, PostgreSQL og
+    AKS, mens Recovery Services vault tar seg av VM-er, Azure Files og databaser som SQL Server og SAP HANA i VM-er.
+    Eksamen spør gjerne hvilken vault en datakilde trenger.
+  </p>
+  <p>
+    <b>Oppgave:</b> lag Backup vaulten <code>bv-uke09</code> i <code>rg-uke09</code> med <i>Locally-redundant</i>
+    lagring. Velg <b>+ Backup</b> i begge vaultene, og se hvilke datakilder du kan velge.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>az dataprotection backup-vault create -g $RG --vault-name bv-uke09 -l $L --mi-system-assigned true --soft-delete-state AlwaysOn `
+  --storage-setting "[{type:LocallyRedundant,datastore-type:VaultStore}]" --query properties.provisioningState -o tsv</code></pre>
+  <p>Uten <code>--soft-delete-state AlwaysOn</code> avviser API-et vaulten.</p>
+  </div></details>
+
+  <h3>Del B — Metrics, alerts og logger (ca. 20 min)</h3>
+
+  <h4>6. Metrics</h4>
+  <p>
+    <b>Hvorfor:</b> Metrics explorer viser tallene som Azure samler fra ressursene. Aggregeringen avgjør hva du ser:
+    snittet jevner ut toppene som maksimum viser. <i>Percentage CPU</i> måles fra hosten, mens VM insights måler inne
+    i VM-en.
+  </p>
+  <p>
+    <b>Oppgave:</b> kjør skriptet under på <code>vm-uke09</code> med <b>Run command → RunPowerShellScript</b>. Det
+    holder begge kjernene opptatt i ti minutter. Åpne <code>vm-uke09</code> og <b>Monitoring → Metrics</b>, velg
+    <i>Percentage CPU</i>, og sammenlign <i>Avg</i> og <i>Max</i> for den siste halvtimen.
+  </p>
+<pre><code>1..2 | ForEach-Object {
+  Start-Process powershell -WindowStyle Hidden -ArgumentList '-Command', '$s = (Get-Date).AddMinutes(10); while ((Get-Date) -lt $s) {}'
+}</code></pre>
+  <p>I testen lå CPU-en på 100 % etter to minutter.</p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>@'
+1..2 | ForEach-Object {
+  Start-Process powershell -WindowStyle Hidden -ArgumentList '-Command', '$s = (Get-Date).AddMinutes(10); while ((Get-Date) -lt $s) {}'
+}
+'@ | Set-Content last.ps1
+az vm run-command invoke -g $RG -n vm-uke09 --command-id RunPowerShellScript --scripts "@last.ps1" --query "value[0].message" -o tsv
+$VMID = az vm show -g $RG -n vm-uke09 --query id -o tsv
+az monitor metrics list --resource $VMID --metric "Percentage CPU" --interval PT1M --aggregation Average Maximum `
+  --query "value[0].timeseries[0].data[-10:].{tid:timeStamp, snitt:average, maks:maximum}" -o table</code></pre>
+  <p>
+    Skriptet må ligge i en fil. Gir du <code>--scripts</code> flere linjer direkte i PowerShell 5.1, kjører bare den
+    første.
+  </p>
+  </div></details>
+
+  <h4>7. Alert rule, action group og alert processing rule</h4>
+  <p>
+    <b>Hvorfor:</b> en alert rule overvåker et signal, som en metric, en loggspørring eller Activity log, og lager en
+    alert når betingelsen slår til. Action groupen bestemmer hva som skjer da: e-post, SMS, webhook, Logic App og så
+    videre. En alert processing rule endrer handlingene for alerts som har fyrt, for eksempel ved å holde varslene
+    tilbake i et vedlikeholdsvindu, uten at du rører selve regelen.
+  </p>
+  <p>
+    <b>Oppgave:</b> lag action groupen <code>ag-uke09</code> i <code>rg-uke09</code> med e-post til deg selv. Lag alert
+    rulen <code>vm-omstart</code> på <code>vm-uke09</code> med signalet <i>Restart Virtual Machine</i> fra Activity
+    log og statusen <i>Succeeded</i>, og knytt den til <code>ag-uke09</code>. Start VM-en på nytt, og vent på
+    e-posten. Lag så alert processing rulen <code>stille</code> på <code>rg-uke09</code> med <i>Suppress
+    notifications</i>, og start VM-en på nytt igjen.
+  </p>
+  <p>
+    Alerten fyrer begge gangene og vises under <b>Monitor → Alerts</b>, men bare den første gir e-post. I testen kom
+    alerten fem minutter etter omstarten. Uten statusfilteret gir én omstart tre alerts, én for hver status omstarten
+    får i Activity log.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>$EPOST = "deg@eksempel.no"
+az monitor action-group create -g $RG -n ag-uke09 --short-name uke09 --action email meg $EPOST --query "emailReceivers[0].status" -o tsv
+$VMID = az vm show -g $RG -n vm-uke09 --query id -o tsv
+$AG = az monitor action-group show -g $RG -n ag-uke09 --query id -o tsv
+az monitor activity-log alert create -g $RG -n vm-omstart --scope $VMID `
+  --condition "category=Administrative and operationName=Microsoft.Compute/virtualMachines/restart/action and status=Succeeded" `
+  --action-group $AG --query enabled -o tsv
+az vm restart -g $RG -n vm-uke09 --query status -o tsv
+$RGID = az group show -n $RG --query id -o tsv
+az monitor alert-processing-rule create -g $RG -n stille --scopes $RGID --rule-type RemoveAllActionGroups --query properties.enabled -o tsv
+az vm restart -g $RG -n vm-uke09 --query status -o tsv</code></pre>
+  <p>
+    Bytt ut adressen i første linje med din egen. <i>Suppress notifications</i> heter <code>RemoveAllActionGroups</code>
+    i API-et.
+  </p>
+  </div></details>
+
+  <h4>8. Logger og KQL</h4>
+  <p>
+    <b>Hvorfor:</b> loggene ligger i tabeller i workspacen, og du spør i dem med KQL. <code>InsightsMetrics</code> har
+    ytelsesdataene fra VM insights, og <code>AzureActivity</code> har Activity log.
+  </p>
+  <p>
+    <b>Oppgave:</b> åpne <code>log-uke09</code> og <b>Logs</b>, bytt til <i>KQL mode</i>, og kjør spørringene under én
+    og én.
+  </p>
+<pre><code>InsightsMetrics
+| where Namespace == 'Processor' and Name == 'UtilizationPercentage'
+| summarize cpu = avg(Val) by bin(TimeGenerated, 1m)
+| render timechart
+
+AzureActivity
+| where OperationNameValue has 'restart'
+| project TimeGenerated, Caller, ActivityStatusValue</code></pre>
+  <p>
+    Grafen viser CPU-lasten fra steg 6, og <code>AzureActivity</code> viser omstartene fra steg 7 med statusene
+    <i>Start</i>, <i>Accept</i> og <i>Success</i>. I testen kom hendelsene i workspacen fem minutter etter
+    omstarten.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>$WSID = az monitor log-analytics workspace show -g $RG -n log-uke09 --query customerId -o tsv
+az monitor log-analytics query -w $WSID -o table `
+  --analytics-query "InsightsMetrics | where Namespace == 'Processor' and Name == 'UtilizationPercentage' | summarize cpu = avg(Val) by bin(TimeGenerated, 1m)"
+az monitor log-analytics query -w $WSID -o table `
+  --analytics-query "AzureActivity | where OperationNameValue has 'restart' | project TimeGenerated, Caller, ActivityStatusValue"</code></pre>
+  </div></details>
+
+  <h3>Del C — Gjenoppretting (ca. 15 min)</h3>
+
+  <h4>9. Restore av VM-en</h4>
+  <p>
+    <b>Hvorfor:</b> fra et restore point kan du lage en ny VM, gjenopprette bare diskene, erstatte disken på VM-en som
+    står, eller hente enkeltfiler med file recovery. Restore points som fortsatt ligger som snapshot, gjenopprettes
+    raskest. En ny VM er det tryggeste valget i en test, fordi originalen står urørt.
+  </p>
+  <p>
+    <b>Oppgave:</b> åpne <code>rsv-uke09</code> og <b>Protected items → Backup items → Azure Virtual Machine →
+    vm-uke09</b>, og velg <b>Restore VM</b>. Velg restore pointet fra steg 4 og <i>Create new</i>. Kall VM-en
+    <code>vm-uke09-ny</code>, legg den i <code>rg-uke09</code> og subnettet <code>vm</code> i <code>vnet-uke09</code>, og
+    bruk storage accounten fra steg 1 som staging location.
+  </p>
+  <p>
+    I testen tok restore-jobben rundt to minutter, og <code>vm-uke09-ny</code> var i gang med den neste ledige IP-en i
+    subnettet.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>$RP = az backup recoverypoint list -g $RG -v rsv-uke09 -c vm-uke09 -i vm-uke09 --backup-management-type AzureIaasVM --query [0].name -o tsv
+$STNAVN = az storage account list -g $RG --query [0].name -o tsv
+az backup restore restore-disks -g $RG -v rsv-uke09 -c vm-uke09 -i vm-uke09 --rp-name $RP --storage-account $STNAVN `
+  --storage-account-resource-group $RG --target-resource-group $RG --target-vm-name vm-uke09-ny --target-vnet-name vnet-uke09 `
+  --target-vnet-resource-group $RG --target-subnet-name vm --query properties.status -o tsv
+az backup job list -g $RG -v rsv-uke09 --query "[?properties.operation=='Restore'].{status:properties.status, varighet:properties.duration}" -o table</code></pre>
+  </div></details>
+
+  <h4>10. Test failover</h4>
+  <p>
+    <b>Hvorfor:</b> en test failover starter en kopi av VM-en i målregionen fra et recovery point, mens replikeringen
+    går videre og kilde-VM-en står urørt. Til en test bør du bruke et VNet som er skilt fra produksjon. Vi bruker
+    failover-VNet-et fra steg 3, siden det står tomt. <i>Cleanup test failover</i> sletter test-VM-en igjen. En ekte
+    failover gjør du når kilderegionen er nede, og etterpå følger <i>Commit</i> og <i>Re-protect</i>.
+  </p>
+  <p>
+    <b>Oppgave:</b> åpne <code>rsv-uke09-dr</code> og <b>Replicated items → vm-uke09</b>, og sjekk at statusen er
+    <i>Protected</i>. Velg <b>Test failover</b> med <i>Latest processed</i> og failover-VNet-et fra steg 3. Når jobben er
+    ferdig, står <code>vm-uke09-test</code> i <code>rg-uke09-dr</code>. Velg så <b>Cleanup test failover</b>, og kryss av
+    for <i>Testing is complete</i>.
+  </p>
+  <p>I testen tok test failover under tre minutter, og cleanup halvannet minutt.</p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>$PI = az site-recovery protected-item show -g $DR --vault-name rsv-uke09-dr --fabric-name $L --protection-container "$L-container" -n vm-uke09 --query id -o tsv
+$NET = az network vnet show -g $DR -n vnet-uke09-dr --query id -o tsv
+@"
+{ "properties": { "failoverDirection": "PrimaryToRecovery", "networkType": "VmNetworkAsInput", "networkId": "$NET", "providerSpecificDetails": { "instanceType": "A2A" } } }
+"@ | Set-Content testfailover.json
+az rest --method post --url "https://management.azure.com$PI/testFailover?api-version=2024-04-01" --body "@testfailover.json"
+az site-recovery job list -g $DR --vault-name rsv-uke09-dr --query "[?properties.scenarioName=='TestFailover'].properties.state" -o tsv
+az vm list -g $DR -d --query "[].{navn:name, status:powerState}" -o table
+@"
+{ "properties": { "comments": "Testen er ferdig" } }
+"@ | Set-Content cleanup.json
+az rest --method post --url "https://management.azure.com$PI/testFailoverCleanup?api-version=2024-04-01" --body "@cleanup.json"</code></pre>
+  <p>
+    Utvidelsen <code>site-recovery</code> har ingen kommando for test failover, så kommandoene bruker REST-API-et.
+    Vent til jobben står som <i>Succeeded</i> før du rydder opp.
+  </p>
+  </div></details>
+
+  <h3 id="vanlige-feil">Vanlige feil</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Symptom</th><th>Årsak og løsning</th></tr></thead>
+      <tbody>
+        <tr><td>Deployen i steg 1 feiler med en melding om kvote</td><td>VM-er fra en tidligere uke står fortsatt. Kvoten er 10 vCPU-er per region, og labben bruker 4 i Sweden Central og 2 i Denmark East. Slett de gamle resource groupene</td></tr>
+        <tr><td><b>Backup now</b> er grå</td><td>Jobben som slår på backup, er ikke ferdig. Vent til den står som <i>Completed</i> under <b>Backup jobs</b></td></tr>
+        <tr><td>Ingen restore points i steg 9</td><td>Snapshotet fra steg 4 er ikke ferdig. Følg jobben under <b>Backup jobs</b></td></tr>
+        <tr><td><b>Test failover</b> er grå</td><td>Den første replikeringen er ikke ferdig. Statusen skal være <i>Protected</i></td></tr>
+        <tr><td>Ingen e-post i steg 7</td><td>Activity log-alerts kommer med noen minutters forsinkelse. Sjekk søppelposten, og se under <b>Monitor → Alerts</b> om alerten har fyrt</td></tr>
+        <tr><td>Spørringene i steg 8 gir ingen rader</td><td>Dataene kommer med noen minutters forsinkelse. <code>AzureActivity</code> har bare hendelser fra etter at eksporten kom i gang, og det tok et kvarter i testen</td></tr>
+        <tr><td>En resource group blir ikke slettet</td><td>Backupen eller replikeringen er ikke slått av. Kjør linjene i <a href="#opprydding">Opprydding</a> på nytt</td></tr>
+        <tr><td>Variablene er tomme</td><td>Nytt vindu, eller Cloud Shell har lukket sesjonen. Gå til mappa igjen med <code>cd uke-09</code>, og kjør linjene fra <b>Før møtet</b> på nytt</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ======================================================================
+     Fasit
+     ====================================================================== -->
+<section id="fasit">
+  <div class="eyebrow">Last ned</div>
+  <h2>Fasit</h2>
+  <p class="section-lead">
+    <code>main.bicep</code> er nettet og VM-en fra steg 1. Resten står under <b>Vis kommando</b> i hvert steg.
+  </p>
+  <div class="nedlast">
+    <a class="btn-lenke sekundaer" href="main.bicep" download>main.bicep</a>
   </div>
 </section>
 
@@ -116,9 +711,27 @@
 <section id="opprydding">
   <div class="eyebrow">Før vi går</div>
   <h2>Opprydding</h2>
-  <p>Alt fra ukas lab slettes før vi går. Se hva som står i subscriptionen din, og slett resource groupene du laget:</p>
-<pre><code>az group list -o table
-az group delete --name &lt;resource-group&gt; --yes --no-wait</code></pre>
+  <p>
+    Replikeringen og backupen må slås av før vaultene kan slettes. Diagnostic settingen for Activity log ligger på
+    subscriptionen, og snapshotene ligger i en egen resource group, så begge sletter du for seg.
+  </p>
+<pre><code>$F = az site-recovery fabric list -g $DR --vault-name rsv-uke09-dr --query "[?properties.customDetails.location=='$L'].name | [0]" -o tsv
+$C = az site-recovery protection-container list -g $DR --vault-name rsv-uke09-dr --fabric-name $F --query [0].name -o tsv
+$I = az site-recovery protected-item list -g $DR --vault-name rsv-uke09-dr --fabric-name $F --protection-container $C --query [0].name -o tsv
+az site-recovery protected-item remove -g $DR --vault-name rsv-uke09-dr --fabric-name $F --protection-container $C -n $I
+az backup protection disable -g $RG -v rsv-uke09 -c vm-uke09 -i vm-uke09 --backup-management-type AzureIaasVM --delete-backup-data true --yes -o none
+az monitor diagnostic-settings subscription delete -n til-log-uke09 --yes
+$RG, $DR, "AzureBackupRG_swedencentral_1" | ForEach-Object { az group delete --name $_ --yes --no-wait }</code></pre>
+  <p>
+    De tre første linjene finner navnene på replikeringen, også når du har laget den i portalen. Å slå av
+    replikeringen tok tre minutter i testen. Du trenger ikke å vente på slettingen av resource groupene, som tok rundt
+    fem minutter. Sjekk senere at de er borte:
+  </p>
+<pre><code>az group list -o table</code></pre>
+  <p>
+    Står <code>AzureBackupRG_swedencentral_1</code> der igjen, gikk backupjobben fortsatt da du stoppet backupen. Slett
+    den på nytt. <code>NetworkWatcherRG</code> blir stående. Den koster ingenting.
+  </p>
 </section>
 
 <nav class="pager" aria-label="Bla mellom ukene">
