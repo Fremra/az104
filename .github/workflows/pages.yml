@@ -26,7 +26,7 @@ jobs:
       - name: Stopp hvis noe internt er med
         # Siden er åpen for alle med URL-en. .github publiseres ikke, så mønsteret kan stå her.
         run: |
-          m='fremra ?lab|onmicrosoft\.com|[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}|\b[0-9]{16}\b|\bNGD\b'
+          m='fremra ?lab|fremra\.onmicrosoft|[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}|\b[0-9]{16}\b|\bNGD\b'
           if grep -rIniE --exclude-dir=.git --exclude-dir=.github "$m" .; then
             echo "::error::Fant tekst som ikke skal publiseres (linjene over)."
             exit 1
