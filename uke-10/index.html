@@ -115,12 +115,12 @@ $L = "swedencentral"</code></pre>
   <h4>1. Miljøet i Bicep</h4>
   <p>
     <b>Hvorfor:</b> eksamen beskriver ofte et oppsett som ikke virker, og spør hva du må endre. Her får du et ekte
-    miljø med slike feil, og et skript som viser hva som gjenstår.
+    miljø med slike feil, og et skript viser hva som gjenstår.
   </p>
   <p>
     <b>Oppgave:</b> lag <code>rg-uke10</code> i Sweden Central, last ned <code>main.bicep</code>, og deploy den. Fila
     lager <code>vm-app</code> med en webserver i <code>vnet-app</code> og <code>vm-klient</code> i
-    <code>vnet-klient</code>. I tillegg lager den private DNS-sonen <code>uke10.intern</code>, en storage account som
+    <code>vnet-klient</code>. I tillegg kommer den private DNS-sonen <code>uke10.intern</code>, en storage account som
     begynner på <code>stuke10</code>, og alert rulen <code>vm-app-omstart</code>. VM-ene slår seg av kl. 20.
   </p>
 <pre><code>Invoke-WebRequest https://fremra.github.io/az104/uke-10/main.bicep -OutFile main.bicep -UseBasicParsing
@@ -135,7 +135,7 @@ az deployment group create -g $RG --name miljo --template-file main.bicep --quer
 Navnet web.uke10.intern:      finnes ikke
 Blobene i containeren data:   403 AuthorizationFailure</code></pre>
   <p>
-    Når alt er rettet, svarer webserveren med <code>vm-app</code>, navnet slår opp til <code>10.10.1.4</code>, og
+    Når alt er rettet, svarer webserveren med <code>vm-app</code>, navnet peker på <code>10.10.1.4</code>, og
     blobene gir <code>200 OK</code>. Kjør <code>sjekk</code> etter hver retting.
   </p>
   <details><summary>Vis kommando</summary><div>
@@ -147,7 +147,7 @@ Blobene i containeren data:   403 AuthorizationFailure</code></pre>
   <h4>2. Alerten som aldri kommer</h4>
   <p>
     <b>Hvorfor:</b> en alert rule kan se riktig ut og likevel aldri slå til. Activity log-alerts kommer først noen
-    minutter etter hendelsen, så vi starter med denne og ser etter alerten til slutt.
+    minutter etter hendelsen, så vi starter med denne oppgaven og ser etter alerten til slutt.
   </p>
   <p>
     <b>Oppgave:</b> <code>vm-app-omstart</code> skal gi en alert hver gang <code>vm-app</code> startes på nytt, men den
@@ -176,7 +176,7 @@ az rest --method get --url "https://management.azure.com/subscriptions/$SUB/prov
   <h4>3. vm-klient når ikke webserveren</h4>
   <p>
     <b>Hvorfor:</b> «VM1 når ikke VM2» er en vanlig oppgavetype på eksamen. Feilen kan ligge i forbindelsen mellom
-    VNet-ene eller i en NSG, og Network Watcher hjelper deg å skille dem.
+    VNet-ene eller i en NSG, og Network Watcher hjelper deg å skille mellom dem.
   </p>
   <p>
     <b>Oppgave:</b> <code>sjekk</code> viser at webserveren på <code>vm-app</code> ikke svarer. Det er to feil. Finn
@@ -256,9 +256,9 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
   <p>
     Deretter gir <code>sjekk</code> <i>AuthorizationPermissionMismatch</i>. Brannmuren slipper nå forespørselen
     gjennom, men <code>vm-klient</code> har ingen rolle på storage accounten. Owner, Contributor og Reader ville heller
-    ikke vært nok, for de gir bare rettigheter i kontrollplanet, ikke til dataene. For å lese blobene trengs en
-    datarolle som Storage Blob Data Reader. Gi den til <code>vm-klient</code> under <b>Access control (IAM) → Add role assignment</b>, med <i>Managed identity</i> under
-    <i>Members</i>. I testen tok det to og et halvt minutt før rollen virket.
+    ikke vært nok, for de gir bare rettigheter i kontrollplanet, ikke i dataplanet. For å lese blobene trengs
+    en datarolle som Storage Blob Data Reader. Gi den til <code>vm-klient</code> under <b>Access control (IAM) → Add
+    role assignment</b>, med <i>Managed identity</i> under <i>Members</i>. I testen tok det to og et halvt minutt før rollen virket.
   </p>
 <pre><code>$ST = az storage account list -g $RG --query [0].name -o tsv
 az network vnet subnet update -g $RG --vnet-name vnet-klient -n klient --service-endpoints Microsoft.Storage --query provisioningState -o tsv
@@ -307,7 +307,7 @@ az role assignment list --scope $STID --query "[].roleDefinitionName" -o tsv</co
   <details><summary>Vis løsning</summary><div>
   <p>
     Storage accounten har låsen <code>ikke-slett</code> av typen <i>Delete</i>, som heter <code>CanNotDelete</code> i
-    API-et. En lock på én ressurs stopper også slettingen av resource groupen. Slett låsen under
+    API-et. En lås på én ressurs stopper også slettingen av resource groupen. Slett låsen under
     <b>Settings → Locks</b> i storage accounten, og slett resource groupen på nytt.
   </p>
 <pre><code>az lock list -g $RG --query "[].{navn:name, level:level}" -o table
@@ -315,7 +315,7 @@ $LOCK = az lock list -g $RG --query [0].id -o tsv
 az lock delete --ids $LOCK
 az group delete --name $RG --yes --no-wait</code></pre>
   </div></details>
-  <p>Du trenger ikke å vente på slettingen, som tok under fire minutter i testen. Sjekk senere at den er borte:</p>
+  <p>Du trenger ikke å vente på slettingen, som tok under fire minutter i testen. Sjekk senere at resource groupen er borte:</p>
 <pre><code>az group list -o table</code></pre>
   <p><code>NetworkWatcherRG</code> blir stående. Den koster ingenting.</p>
 </section>

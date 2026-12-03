@@ -166,7 +166,7 @@ resource peering 'Microsoft.Network/virtualNetworks/virtualNetworkPeerings@2024-
   }
 }
 
-@description('Private DNS-sonen gir webserveren navnet web.uke10.intern')
+@description('Den private DNS-sonen gir webserveren navnet web.uke10.intern')
 resource sone 'Microsoft.Network/privateDnsZones@2024-06-01' = {
   name: 'uke10.intern'
   location: 'global'
