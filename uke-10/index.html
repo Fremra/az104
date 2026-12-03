@@ -33,6 +33,7 @@
     <a href="#forberedelse">Forberedelse</a>
     <a href="#lab">Lab</a>
     <a href="#kunnskapssjekk">Kunnskapssjekk</a>
+    <a href="#opprydding">Opprydding</a>
   </nav>
 </header>
 
@@ -83,9 +84,205 @@
      Lab
      ====================================================================== -->
 <section id="lab">
-  <div class="eyebrow">Møtet</div>
-  <h2>Ingen lab denne uka</h2>
-  <p>I møtet går vi gjennom practice assessment sammen og ser på spørsmålene flest bommet på.</p>
+  <div class="eyebrow">Lab · 45 min</div>
+  <h2>Feilsøking på tvers av pensum</h2>
+  <p class="section-lead">
+    Bicep-fila setter opp et lite miljø med sju feil fra pensum. Hver oppgave beskriver noe som ikke virker. Finn
+    årsaken i portalen, og rett den. Står du fast, viser <b>Hint</b> hvor du bør lete, og <b>Vis løsning</b> gir
+    årsaken og kommandoen. Feilene er lette å se i Bicep-fila, så ikke åpne den før du er ferdig. Etter labben går vi
+    gjennom practice assessment.
+  </p>
+
+  <h3>Før møtet</h3>
+  <p>
+    Samme oppsett som i <a href="../uke-02/#lab">uke 2</a>: portalen i et privat vindu med lab-brukeren, og
+    <code>az</code> lokalt med kursprofilen eller i Cloud Shell. Lag en mappe til labben, og sett variablene:
+  </p>
+<pre><code>mkdir uke-10
+cd uke-10
+$RG = "rg-uke10"
+$L = "swedencentral"</code></pre>
+  <p>
+    Registrer også resource providerne som labben bruker. Er en provider registrert fra før, skjer det ingenting.
+    Ellers tar registreringen et par minutter.
+  </p>
+<pre><code>"Microsoft.Network","Microsoft.Compute","Microsoft.DevTestLab","Microsoft.Storage","Microsoft.Insights","Microsoft.AlertsManagement" | ForEach-Object {
+  az provider register --namespace $_
+}</code></pre>
+
+  <h3>Del A — Oppsett (ca. 5 min)</h3>
+
+  <h4>1. Miljøet i Bicep</h4>
+  <p>
+    <b>Hvorfor:</b> eksamen beskriver ofte et oppsett som ikke virker, og spør hva du må endre. Her får du et ekte
+    miljø med slike feil, og et skript som viser hva som gjenstår.
+  </p>
+  <p>
+    <b>Oppgave:</b> lag <code>rg-uke10</code> i Sweden Central, last ned <code>main.bicep</code>, og deploy den. Fila
+    lager <code>vm-app</code> med en webserver i <code>vnet-app</code> og <code>vm-klient</code> i
+    <code>vnet-klient</code>. I tillegg lager den private DNS-sonen <code>uke10.intern</code>, en storage account som
+    begynner på <code>stuke10</code>, og alert rulen <code>vm-app-omstart</code>. VM-ene slår seg av kl. 20.
+  </p>
+<pre><code>Invoke-WebRequest https://fremra.github.io/az104/uke-10/main.bicep -OutFile main.bicep -UseBasicParsing
+az group create --name $RG --location $L --query properties.provisioningState -o tsv
+az deployment group create -g $RG --name miljo --template-file main.bicep --query properties.provisioningState -o tsv</code></pre>
+  <p>
+    Deployen tok knapt to minutter i testen. Kjør så <code>sjekk</code> på <code>vm-klient</code> med
+    <b>Operations → Run command → RunShellScript</b>. Skriptet tester tre ting som <code>vm-klient</code> skal få til,
+    og første gang ser svaret slik ut:
+  </p>
+<pre><code>Webserveren 10.10.1.4:        svarer ikke
+Navnet web.uke10.intern:      finnes ikke
+Blobene i containeren data:   403 AuthorizationFailure</code></pre>
+  <p>
+    Når alt er rettet, svarer webserveren med <code>vm-app</code>, navnet slår opp til <code>10.10.1.4</code>, og
+    blobene gir <code>200 OK</code>. Kjør <code>sjekk</code> etter hver retting.
+  </p>
+  <details><summary>Vis kommando</summary><div>
+<pre><code>az vm run-command invoke -g $RG -n vm-klient --command-id RunShellScript --scripts sjekk --query "value[0].message" -o tsv</code></pre>
+  </div></details>
+
+  <h3>Del B — Feilsøking (ca. 40 min)</h3>
+
+  <h4>2. Alerten som aldri kommer</h4>
+  <p>
+    <b>Hvorfor:</b> en alert rule kan se riktig ut og likevel aldri slå til. Activity log-alerts kommer først noen
+    minutter etter hendelsen, så vi starter med denne og ser etter alerten til slutt.
+  </p>
+  <p>
+    <b>Oppgave:</b> <code>vm-app-omstart</code> skal gi en alert hver gang <code>vm-app</code> startes på nytt, men den
+    har aldri gjort det. Finn regelen under <b>Monitor → Alerts → Alert rules</b>, og rett feilen. Start så
+    <code>vm-app</code> på nytt, og gå videre til steg 3. Når du er ferdig med steg 5, ser du etter alerten under
+    <b>Monitor → Alerts</b>.
+  </p>
+  <details><summary>Hint</summary><div>
+  <p>Les gjennom regelen. Hva overvåker den egentlig?</p>
+  </div></details>
+  <details><summary>Vis løsning</summary><div>
+  <p>
+    Scopet er <code>vm-klient</code>, ikke <code>vm-app</code>. En Activity log-alert ser bare hendelser fra
+    ressursene i scopet. Åpne regelen, velg <b>Edit</b>, og bytt scopet til <code>vm-app</code>. I testen kom
+    alerten 24 og 25 minutter etter omstarten, fordi Activity log var treg den dagen. I uke 9 tok det fem minutter.
+  </p>
+<pre><code>$VMID = az vm show -g $RG -n vm-app --query id -o tsv
+az monitor activity-log alert scope add -g $RG -n vm-app-omstart --scope $VMID --reset --query scopes -o tsv
+az vm restart -g $RG -n vm-app --query status -o tsv
+$SUB = az account show --query id -o tsv
+az rest --method get --url "https://management.azure.com/subscriptions/$SUB/providers/Microsoft.AlertsManagement/alerts?api-version=2019-05-05-preview" `
+  --query "value[].{navn:name, tid:properties.essentials.startDateTime}" -o table</code></pre>
+  <p><code>--reset</code> fjerner det gamle scopet før det nye legges til.</p>
+  </div></details>
+
+  <h4>3. vm-klient når ikke webserveren</h4>
+  <p>
+    <b>Hvorfor:</b> «VM1 når ikke VM2» er en vanlig oppgavetype på eksamen. Feilen kan ligge i forbindelsen mellom
+    VNet-ene eller i en NSG, og Network Watcher hjelper deg å skille dem.
+  </p>
+  <p>
+    <b>Oppgave:</b> <code>sjekk</code> viser at webserveren på <code>vm-app</code> ikke svarer. Det er to feil. Finn
+    begge, og rett dem.
+  </p>
+  <details><summary>Hint</summary><div>
+  <p>
+    Se på peeringene i begge VNet-ene. Bruk så <b>Network Watcher → IP flow verify</b> på <code>vm-app</code> med TCP,
+    <i>Inbound</i>, lokal port 80, remote IP <code>10.11.1.4</code> og remote port 50000.
+  </p>
+  </div></details>
+  <details><summary>Vis løsning</summary><div>
+  <p>
+    Peeringen <code>klient-til-app</code> finnes bare i <code>vnet-klient</code>, så statusen er <i>Initiated</i>. En
+    peering må lages i begge VNet-ene før den blir <i>Connected</i>. I portalen lager <b>Peerings → Add</b> begge
+    retningene på én gang. Slett derfor <code>klient-til-app</code> først, og legg til peeringen på nytt fra
+    <code>vnet-app</code>.
+  </p>
+  <p>
+    I <code>nsg-app</code> har <code>avvis-alt-inn</code> prioritet 200 og <code>tillat-web</code> prioritet 300. NSG-en
+    går gjennom reglene fra lavest til høyest prioritetstall og stopper ved første treff, så trafikken avvises før
+    <code>tillat-web</code> blir vurdert. IP flow verify viser hvilken regel som stopper den. Sett prioriteten på
+    <code>tillat-web</code> til 100.
+  </p>
+<pre><code>az network vnet peering list -g $RG --vnet-name vnet-klient --query "[].{navn:name, status:peeringState}" -o table
+az network vnet peering create -g $RG -n app-til-klient --vnet-name vnet-app --remote-vnet vnet-klient --allow-vnet-access `
+  --query peeringState -o tsv
+az network watcher test-ip-flow -g $RG --vm vm-app --direction Inbound --protocol TCP --local 10.10.1.4:80 --remote 10.11.1.4:50000
+az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 100 --query provisioningState -o tsv</code></pre>
+  <p>Med <code>az</code> lager du bare retningen som mangler.</p>
+  </div></details>
+
+  <h4>4. Navnet finnes ikke</h4>
+  <p>
+    <b>Hvorfor:</b> en private DNS zone gir navn inne i Azure uten egen DNS-server. Eksamen spør gjerne hvorfor en VM
+    ikke får slått opp et navn i en sone som finnes.
+  </p>
+  <p>
+    <b>Oppgave:</b> sonen <code>uke10.intern</code> har A-posten <code>web</code>, men <code>sjekk</code> viser at
+    navnet ikke finnes for <code>vm-klient</code>. Finn feilen, og rett den.
+  </p>
+  <details><summary>Hint</summary><div>
+  <p>Åpne sonen. Hvilke VNet-er kan slå opp i den?</p>
+  </div></details>
+  <details><summary>Vis løsning</summary><div>
+  <p>
+    Sonen er bare linket til <code>vnet-app</code>. En private DNS zone svarer bare VNet-ene den er linket til, og
+    peeringen endrer ikke på det. Lag linken <code>klient</code> til <code>vnet-klient</code> under <b>Virtual Network
+    Links → Add</b>, uten autoregistrering.
+  </p>
+<pre><code>az network private-dns link vnet create -g $RG -z uke10.intern -n klient --virtual-network vnet-klient --registration-enabled false `
+  --query provisioningState -o tsv</code></pre>
+  </div></details>
+
+  <h4>5. Storage avviser vm-klient</h4>
+  <p>
+    <b>Hvorfor:</b> tilgang til dataene i en storage account går gjennom to kontroller: nettverket og rettighetene.
+    Eksamen blander dem gjerne.
+  </p>
+  <p>
+    <b>Oppgave:</b> <code>vm-klient</code> skal lese blobene i containeren <code>data</code> med sin managed identity,
+    men får 403. Det er to feil. Finn begge, og rett dem.
+  </p>
+  <details><summary>Hint</summary><div>
+  <p>
+    Feilkoden endrer seg når den første feilen er rettet. Se under <b>Security + networking → Networking</b> og
+    <b>Access control (IAM) → Role assignments</b> i storage accounten.
+  </p>
+  </div></details>
+  <details><summary>Vis løsning</summary><div>
+  <p>
+    <i>AuthorizationFailure</i> kommer fra brannmuren. Den slipper bare inn subnettet <code>app</code>, og
+    <code>vm-klient</code> står i <code>klient</code>. Legg til subnettet <code>klient</code> under <i>Virtual
+    Networks</i> på samme måte som i <a href="../uke-07/#lab">uke 7, steg 8</a>. Portalen slår på service endpointen
+    <code>Microsoft.Storage</code> i subnettet for deg.
+  </p>
+  <p>
+    Deretter gir <code>sjekk</code> <i>AuthorizationPermissionMismatch</i>. Brannmuren slipper nå forespørselen
+    gjennom, men <code>vm-klient</code> har ingen rolle på storage accounten. Owner, Contributor og Reader ville heller
+    ikke vært nok, for de gir bare rettigheter i kontrollplanet, ikke til dataene. For å lese blobene trengs en
+    datarolle som Storage Blob Data Reader. Gi den til <code>vm-klient</code> under <b>Access control (IAM) → Add role assignment</b>, med <i>Managed identity</i> under
+    <i>Members</i>. I testen tok det to og et halvt minutt før rollen virket.
+  </p>
+<pre><code>$ST = az storage account list -g $RG --query [0].name -o tsv
+az network vnet subnet update -g $RG --vnet-name vnet-klient -n klient --service-endpoints Microsoft.Storage --query provisioningState -o tsv
+az storage account network-rule add -g $RG --account-name $ST --vnet-name vnet-klient --subnet klient `
+  --query "networkRuleSet.virtualNetworkRules[].state" -o tsv
+$STID = az storage account show -g $RG -n $ST --query id -o tsv
+$MI = az vm show -g $RG -n vm-klient --query identity.principalId -o tsv
+az role assignment create --assignee-object-id $MI --assignee-principal-type ServicePrincipal --role "Storage Blob Data Reader" --scope $STID -o none
+az role assignment list --scope $STID --query "[].roleDefinitionName" -o tsv</code></pre>
+  <p>Med <code>az</code> må du selv slå på service endpointen før VNet-regelen kan legges til.</p>
+  </div></details>
+
+  <h3 id="vanlige-feil">Vanlige feil</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Symptom</th><th>Årsak og løsning</th></tr></thead>
+      <tbody>
+        <tr><td>Deployen i steg 1 feiler med en melding om kvote</td><td>VM-er fra en tidligere uke står fortsatt. Kvoten er 10 vCPU-er per region, og labben bruker 4. Slett de gamle resource groupene</td></tr>
+        <tr><td>Blobene gir fortsatt <i>AuthorizationPermissionMismatch</i> etter at rollen er gitt</td><td>Rollen virker først etter noen minutter. I testen tok det to og et halvt minutt</td></tr>
+        <tr><td>Ingen alert i steg 2</td><td>Activity log kan bruke over 20 minutter på å få med seg hendelsen. Åpne <b>Activity log</b> på <code>vm-app</code>. Står ikke omstarten der med statusen <i>Succeeded</i>, kommer ikke alerten heller</td></tr>
+        <tr><td>Variablene er tomme</td><td>Nytt vindu, eller Cloud Shell har lukket sesjonen. Gå til mappa igjen med <code>cd uke-10</code>, og kjør linjene fra <b>Før møtet</b> på nytt</td></tr>
+      </tbody>
+    </table>
+  </div>
 </section>
 
 <!-- ======================================================================
@@ -96,6 +293,31 @@
   <h2>Kunnskapssjekk</h2>
   <p>Ta med spørsmålene du bommet på i practice assessment.</p>
   <div class="callout info">Spørsmålene vi lager til møtet, legges ut her etter mandag.</div>
+</section>
+
+<!-- ======================================================================
+     Opprydding
+     ====================================================================== -->
+<section id="opprydding">
+  <div class="eyebrow">Før vi går</div>
+  <h2>Opprydding</h2>
+  <p>Slett resource groupen:</p>
+<pre><code>az group delete --name $RG --yes --no-wait</code></pre>
+  <p>Slettingen feiler. Det er den siste feilen i labben, og feilmeldingen forteller hva som er galt.</p>
+  <details><summary>Vis løsning</summary><div>
+  <p>
+    Storage accounten har låsen <code>ikke-slett</code> av typen <i>Delete</i>, som heter <code>CanNotDelete</code> i
+    API-et. En lock på én ressurs stopper også slettingen av resource groupen. Slett låsen under
+    <b>Settings → Locks</b> i storage accounten, og slett resource groupen på nytt.
+  </p>
+<pre><code>az lock list -g $RG --query "[].{navn:name, level:level}" -o table
+$LOCK = az lock list -g $RG --query [0].id -o tsv
+az lock delete --ids $LOCK
+az group delete --name $RG --yes --no-wait</code></pre>
+  </div></details>
+  <p>Du trenger ikke å vente på slettingen, som tok under fire minutter i testen. Sjekk senere at den er borte:</p>
+<pre><code>az group list -o table</code></pre>
+  <p><code>NetworkWatcherRG</code> blir stående. Den koster ingenting.</p>
 </section>
 
 <nav class="pager" aria-label="Bla mellom ukene">
