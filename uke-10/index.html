@@ -125,7 +125,7 @@ $L = "swedencentral"</code></pre>
     <li><b>Virtual machine:</b> <code>vm-app</code> i <code>vnet-app</code>. Den kjører en webserver.</li>
     <li><b>Virtual machine:</b> <code>vm-klient</code> i <code>vnet-klient</code>. Her ligger skriptet <code>sjekk</code>.</li>
     <li><b>Private DNS zone:</b> <code>uke10.intern</code></li>
-    <li><b>Storage account:</b> navnet begynner på <code>stuke10</code></li>
+    <li><b>Storage account:</b> navnet begynner på <code>stuke10</code>. Den har blob containeren <code>data</code>.</li>
     <li><b>Alert rule:</b> <code>vm-app-omstart</code>. Den skal gi en alert hver gang <code>vm-app</code> startes på nytt.</li>
   </ul>
   <p>VM-ene slår seg av kl. 20.</p>
@@ -308,7 +308,8 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
   </p>
   <p>
     <b>Oppgave:</b> <code>vm-klient</code> skal lese blobene i containeren <code>data</code> med sin managed identity,
-    men får 403. Det er to feil: én i nettverket og én i rettighetene. Finn begge, og rett dem.
+    men får 403. Containeren ligger i storage accounten som begynner på <code>stuke10</code>, under <b>Data storage →
+    Containers</b>. Det er to feil: én i nettverket og én i rettighetene. Finn begge, og rett dem.
   </p>
   <details><summary>Hint</summary><div>
   <p>
