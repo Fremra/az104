@@ -119,10 +119,16 @@ $L = "swedencentral"</code></pre>
   </p>
   <p>
     <b>Oppgave:</b> lag <code>rg-uke10</code> i Sweden Central, last ned <code>main.bicep</code>, og deploy den. Fila
-    lager <code>vm-app</code> med en webserver i <code>vnet-app</code> og <code>vm-klient</code> i
-    <code>vnet-klient</code>. I tillegg kommer den private DNS-sonen <code>uke10.intern</code>, en storage account som
-    begynner på <code>stuke10</code>, og alert rulen <code>vm-app-omstart</code>. VM-ene slår seg av kl. 20.
+    lager disse ressursene:
   </p>
+  <ul>
+    <li><b>Virtual machine:</b> <code>vm-app</code> i <code>vnet-app</code>. Den kjører en webserver.</li>
+    <li><b>Virtual machine:</b> <code>vm-klient</code> i <code>vnet-klient</code>. Her ligger skriptet <code>sjekk</code>.</li>
+    <li><b>Private DNS zone:</b> <code>uke10.intern</code></li>
+    <li><b>Storage account:</b> navnet begynner på <code>stuke10</code></li>
+    <li><b>Alert rule:</b> <code>vm-app-omstart</code>. Den skal gi en alert hver gang <code>vm-app</code> startes på nytt.</li>
+  </ul>
+  <p>VM-ene slår seg av kl. 20.</p>
 <pre><code>Invoke-WebRequest https://fremra.github.io/az104/uke-10/main.bicep -OutFile main.bicep -UseBasicParsing
 az group create --name $RG --location $L --query properties.provisioningState -o tsv
 az deployment group create -g $RG --name miljo --template-file main.bicep --query properties.provisioningState -o tsv</code></pre>
@@ -152,7 +158,7 @@ Blobene i containeren data:   403 AuthorizationFailure</code></pre>
     minutter etter hendelsen, så vi starter med denne oppgaven og ser etter alerten til slutt.
   </p>
   <p>
-    <b>Oppgave:</b> <code>vm-app-omstart</code> skal gi en alert hver gang <code>vm-app</code> startes på nytt, men den
+    <b>Oppgave:</b> alert rulen <code>vm-app-omstart</code> skal gi en alert hver gang <code>vm-app</code> startes på nytt, men den
     har aldri gjort det. Finn regelen under <b>Monitor → Alerts → Alert rules</b>, og rett feilen. Start så
     <code>vm-app</code> på nytt, og gå videre til steg 3. Når du er ferdig med steg 5, ser du etter alerten under
     <b>Monitor → Alerts</b>.
