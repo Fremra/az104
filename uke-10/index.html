@@ -352,6 +352,7 @@ az role assignment list --scope $STID --query "[].roleDefinitionName" -o tsv</co
     <table>
       <thead><tr><th>Symptom</th><th>Årsak og løsning</th></tr></thead>
       <tbody>
+        <tr><td>Run command svarer <code>sjekk: not found</code></td><td>Du kjørte skriptet på <code>vm-app</code>. <code>sjekk</code> ligger bare på <code>vm-klient</code>, så åpne Run command der</td></tr>
         <tr><td>Deployen i steg 1 feiler med en melding om kvote</td><td>VM-er fra en tidligere uke står fortsatt. Kvoten er 10 vCPU-er per region, og labben bruker 4. Slett de gamle resource groupene</td></tr>
         <tr><td>Blobene gir fortsatt <i>AuthorizationPermissionMismatch</i> etter at rollen er gitt</td><td>Rollen virker først etter noen minutter. I testen tok det to og et halvt minutt</td></tr>
         <tr><td>Ingen alert i steg 2</td><td>Activity log kan bruke over 20 minutter på å få med seg hendelsen. Åpne <b>Activity log</b> på <code>vm-app</code>. Står ikke omstarten der med statusen <i>Succeeded</i>, kommer ikke alerten heller</td></tr>
