@@ -317,7 +317,8 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
     <i>AuthorizationFailure</i> betyr at forespørselen ble stoppet før storage sjekket rettighetene. Åpne storage
     accounten og <b>Security + networking → Networking</b>. På fanen <i>Public access</i> viser
     <i>Resource settings: Virtual networks, IP addresses, and exceptions</i> hvor mange VNet-er som slipper inn. Trykk
-    <b>Manage</b> under den delen for å se hvilke subnett det er. <code>vm-klient</code> står i subnettet
+    <b>Manage</b> under den delen. Da åpner panelet <i>Resource access settings</i> seg, og der ser du hvilke VNet-er
+    det er. <code>vm-klient</code> står i subnettet
     <code>klient</code> i <code>vnet-klient</code>. Står det subnettet på lista?
   </p>
   </div></details>
@@ -337,10 +338,12 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
   </p>
   <ol>
     <li>
-      Åpne storage accounten som begynner på <code>stuke10</code>, og <b>Security + networking → Networking</b>. Trykk
-      <b>Manage</b> under <i>Public network access</i> på fanen <i>Public access</i>.
+      Åpne storage accounten som begynner på <code>stuke10</code>, og <b>Security + networking → Networking</b>. På
+      fanen <i>Public access</i> trykker du <b>Manage</b> under <i>Resource settings: Virtual networks, IP addresses,
+      and exceptions</i>. Panelet <i>Resource access settings</i> åpner seg, og under <i>Virtual Networks</i> står
+      bare <code>vnet-app</code>.
     </li>
-    <li>Under <i>Virtual Networks</i> trykker du <b>Add a virtual network</b>, og velger <i>Add existing virtual network</i>.</li>
+    <li>Trykk <b>Add a virtual network</b>, og velg <i>Add existing virtual network</i>.</li>
     <li>
       Under <i>Virtual networks</i> krysser du bare av for <code>vnet-klient</code>, og under <i>Subnets</i> bare for
       <code>klient</code>. Trykk <b>Add</b>.
