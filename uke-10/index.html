@@ -312,10 +312,20 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
     Containers</b>. Åpner du den i portalen, får du også 403. Det er ventet, og du trenger ikke rette det. Oppgaven
     gjelder bare <code>vm-klient</code>. Det er to feil: én i nettverket og én i rettighetene. Finn begge, og rett dem.
   </p>
-  <details><summary>Hint</summary><div>
+  <details><summary>Hint 1: nettverket</summary><div>
   <p>
-    Feilkoden endrer seg når den første feilen er rettet. Se under <b>Security + networking → Networking</b> og
-    <b>Access control (IAM) → Role assignments</b> i storage accounten.
+    <i>AuthorizationFailure</i> betyr at forespørselen ble stoppet før storage sjekket rettighetene. Åpne storage
+    accounten og <b>Security + networking → Networking</b>, og se under <i>Virtual Networks</i> på fanen
+    <i>Public access</i>. <code>vm-klient</code> står i subnettet <code>klient</code> i <code>vnet-klient</code>.
+    Står det subnettet på lista?
+  </p>
+  </div></details>
+  <details><summary>Hint 2: rettighetene</summary><div>
+  <p>
+    Når nettverket er rettet, gir <code>sjekk</code> <i>AuthorizationPermissionMismatch</i>. Nå kommer forespørselen
+    fram, men identiteten mangler rettigheter. Åpne <b>Access control (IAM) → Role assignments</b> i storage
+    accounten. Har <code>vm-klient</code> en rolle der, og gir den tilgang til dataene i blobene, eller bare til
+    selve storage accounten?
   </p>
   </div></details>
   <details><summary>Vis løsning</summary><div>
