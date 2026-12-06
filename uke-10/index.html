@@ -187,8 +187,8 @@ az rest --method get --url "https://management.azure.com/subscriptions/$SUB/prov
     VNet-ene eller i en NSG, og Network Watcher hjelper deg å skille mellom dem.
   </p>
   <p>
-    <b>Oppgave:</b> <code>sjekk</code> viser at webserveren på <code>vm-app</code> ikke svarer. Det er to feil. Finn
-    begge, og rett dem.
+    <b>Oppgave:</b> kjør skriptet <code>sjekk</code> på <code>vm-klient</code> med <b>Run command</b>, som i steg 1.
+    Det viser at webserveren på <code>vm-app</code> ikke svarer. Det er to feil. Finn begge, og rett dem.
   </p>
   <details><summary>Hint</summary><div>
   <p>
@@ -223,8 +223,8 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
     ikke får slått opp et navn i en sone som finnes.
   </p>
   <p>
-    <b>Oppgave:</b> sonen <code>uke10.intern</code> har A-posten <code>web</code>, men <code>sjekk</code> viser at
-    navnet ikke finnes for <code>vm-klient</code>. Finn feilen, og rett den.
+    <b>Oppgave:</b> sonen <code>uke10.intern</code> har A-posten <code>web</code>, men skriptet <code>sjekk</code> på
+    <code>vm-klient</code> viser at navnet ikke finnes der. Finn feilen, og rett den.
   </p>
   <details><summary>Hint</summary><div>
   <p>Åpne sonen. Hvilke VNet-er kan slå opp i den?</p>
@@ -262,7 +262,7 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
     <code>Microsoft.Storage</code> i subnettet for deg.
   </p>
   <p>
-    Deretter gir <code>sjekk</code> <i>AuthorizationPermissionMismatch</i>. Brannmuren slipper nå forespørselen
+    Kjører du <code>sjekk</code> på <code>vm-klient</code> igjen, får du <i>AuthorizationPermissionMismatch</i>. Brannmuren slipper nå forespørselen
     gjennom, men <code>vm-klient</code> har ingen rolle på storage accounten. Owner, Contributor og Reader ville heller
     ikke vært nok, for de gir bare rettigheter i kontrollplanet, ikke i dataplanet. For å lese blobene trengs
     en datarolle som Storage Blob Data Reader. Gi den til <code>vm-klient</code> under <b>Access control (IAM) → Add
