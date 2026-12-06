@@ -127,9 +127,11 @@ $L = "swedencentral"</code></pre>
 az group create --name $RG --location $L --query properties.provisioningState -o tsv
 az deployment group create -g $RG --name miljo --template-file main.bicep --query properties.provisioningState -o tsv</code></pre>
   <p>
-    Deployen tok knapt to minutter i testen. Kjør så <code>sjekk</code> på <code>vm-klient</code> med
-    <b>Operations → Run command → RunShellScript</b>. Skriptet tester tre ting som <code>vm-klient</code> skal få til,
-    og første gang ser svaret slik ut:
+    Deployen tok knapt to minutter i testen. Vi har bygd inn et eget skript, <code>sjekk</code>, i
+    <code>vm-klient</code>. Bicep-fila legger det i <code>/usr/local/bin</code>. Det er dette skriptet du skal kjøre:
+    åpne <code>vm-klient</code>, gå til <b>Operations → Run command → RunShellScript</b>, skriv bare
+    <code>sjekk</code> i feltet, og trykk <b>Run</b>. Skriptet tester tre ting som <code>vm-klient</code> skal få
+    til, og første gang ser svaret slik ut:
   </p>
 <pre><code>Webserveren 10.10.1.4:        svarer ikke
 Navnet web.uke10.intern:      finnes ikke
