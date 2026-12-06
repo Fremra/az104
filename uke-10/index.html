@@ -208,15 +208,32 @@ az rest --method get --url "https://management.azure.com/subscriptions/$SUB/prov
   <p>
     Peeringen <code>klient-til-app</code> finnes bare i <code>vnet-klient</code>, så statusen er <i>Initiated</i>. En
     peering må lages i begge VNet-ene før den blir <i>Connected</i>. I portalen lager <b>Peerings → Add</b> begge
-    retningene på én gang. Slett derfor <code>klient-til-app</code> først, og legg til peeringen på nytt fra
-    <code>vnet-app</code>.
+    retningene på én gang, så du må slette <code>klient-til-app</code> først:
   </p>
+  <ol>
+    <li>Åpne <b>Virtual networks → vnet-klient → Settings → Peerings</b>, og slett <code>klient-til-app</code>.</li>
+    <li>Åpne <b>Virtual networks → vnet-app → Settings → Peerings</b>, og velg <b>Add</b>.</li>
+    <li>
+      Fyll ut disse feltene, og la resten stå som det er:
+      <ul>
+        <li><b>Remote virtual network summary → Peering link name:</b> <code>klient-til-app</code></li>
+        <li><b>Remote virtual network summary → Virtual network:</b> <code>vnet-klient</code></li>
+        <li><b>Local virtual network summary → Peering link name:</b> <code>app-til-klient</code></li>
+      </ul>
+      <i>Remote</i> er peeringen som lages i <code>vnet-klient</code>, og <i>local</i> er den som lages i
+      <code>vnet-app</code>, der du står nå.
+    </li>
+    <li>Velg <b>Add</b>. Etter litt har peeringen statusen <i>Connected</i> i begge VNet-ene.</li>
+  </ol>
   <p>
     I <code>nsg-app</code> har <code>avvis-alt-inn</code> prioritet 200 og <code>tillat-web</code> prioritet 300. NSG-en
     går gjennom reglene fra lavest til høyest prioritetstall og stopper ved første treff, så trafikken avvises før
-    <code>tillat-web</code> blir vurdert. IP flow verify viser hvilken regel som stopper den. Sett prioriteten på
-    <code>tillat-web</code> til 100.
+    <code>tillat-web</code> blir vurdert. IP flow verify viser hvilken regel som stopper den. Rett det slik:
   </p>
+  <ol>
+    <li>Åpne <b>Network security groups → nsg-app → Settings → Inbound security rules</b>.</li>
+    <li>Velg <code>tillat-web</code>, sett <b>Priority</b> til <code>100</code>, og velg <b>Save</b>.</li>
+  </ol>
 <pre><code>az network vnet peering list -g $RG --vnet-name vnet-klient --query "[].{navn:name, status:peeringState}" -o table
 az network vnet peering create -g $RG -n app-til-klient --vnet-name vnet-app --remote-vnet vnet-klient --allow-vnet-access `
   --query peeringState -o tsv
