@@ -89,7 +89,7 @@
   <p class="section-lead">
     Bicep-fila setter opp et lite miljø med sju feil fra pensum. Hver oppgave beskriver noe som ikke virker. Finn
     årsaken i portalen, og rett den. Står du fast, viser <b>Hint</b> hvor du bør lete, og <b>Vis løsning</b> gir
-    årsaken og kommandoen. Feilene er lette å se i Bicep-fila, så ikke åpne den før du er ferdig. Etter labben går vi
+    årsaken, trinnene i portalen og kommandoene. Feilene er lette å se i Bicep-fila, så ikke åpne den før du er ferdig. Etter labben går vi
     gjennom practice assessment.
   </p>
 
@@ -169,8 +169,17 @@ Blobene i containeren data:   403 AuthorizationFailure</code></pre>
   <details><summary>Vis løsning</summary><div>
   <p>
     Scopet er <code>vm-klient</code>, ikke <code>vm-app</code>. En Activity log-alert ser bare hendelser fra
-    ressursene i scopet. Åpne regelen, velg <b>Edit</b>, og bytt scopet til <code>vm-app</code>. I testen kom
-    alerten 24 og 25 minutter etter omstarten, fordi Activity log var treg den dagen. I uke 9 tok det fem minutter.
+    ressursene i scopet. Rett det slik:
+  </p>
+  <ol>
+    <li>Åpne <b>Monitor → Alerts → Alert rules</b>, og velg <code>vm-app-omstart</code>.</li>
+    <li>Velg <b>Edit</b>. På fanen <b>Scope</b> tar du bort <code>vm-klient</code> og velger <code>vm-app</code> i stedet.</li>
+    <li>Velg <b>Review + save</b>, og så <b>Save</b>.</li>
+    <li>Åpne <b>Virtual machines → vm-app</b>, og velg <b>Restart</b>.</li>
+  </ol>
+  <p>
+    I testen kom alerten 24 og 25 minutter etter omstarten, fordi Activity log var treg den dagen. I uke 9 tok det fem
+    minutter.
   </p>
 <pre><code>$VMID = az vm show -g $RG -n vm-app --query id -o tsv
 az monitor activity-log alert scope add -g $RG -n vm-app-omstart --scope $VMID --reset --query scopes -o tsv
@@ -259,9 +268,20 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
   <details><summary>Vis løsning</summary><div>
   <p>
     Sonen er bare linket til <code>vnet-app</code>. En private DNS zone svarer bare VNet-ene den er linket til, og
-    peeringen endrer ikke på det. Lag linken <code>klient</code> til <code>vnet-klient</code> under <b>Virtual Network
-    Links → Add</b>, uten autoregistrering.
+    peeringen endrer ikke på det. Lag en link til <code>vnet-klient</code> også:
   </p>
+  <ol>
+    <li>Åpne <b>Private DNS zones → uke10.intern → Virtual Network Links</b>, og velg <b>Add</b>.</li>
+    <li>
+      Fyll ut disse feltene, og la resten stå som det er:
+      <ul>
+        <li><b>Link name:</b> <code>klient</code></li>
+        <li><b>Virtual network:</b> <code>vnet-klient</code></li>
+        <li><b>Enable auto registration:</b> ikke kryss av</li>
+      </ul>
+    </li>
+    <li>Velg <b>Create</b>, og kjør <code>sjekk</code> på <code>vm-klient</code> igjen når linken er klar.</li>
+  </ol>
 <pre><code>az network private-dns link vnet create -g $RG -z uke10.intern -n klient --virtual-network vnet-klient --registration-enabled false `
   --query provisioningState -o tsv</code></pre>
   </div></details>
@@ -284,17 +304,38 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
   <details><summary>Vis løsning</summary><div>
   <p>
     <i>AuthorizationFailure</i> kommer fra brannmuren. Den slipper bare inn subnettet <code>app</code>, og
-    <code>vm-klient</code> står i <code>klient</code>. Legg til subnettet <code>klient</code> under <i>Virtual
-    Networks</i> på samme måte som i <a href="../uke-07/#lab">uke 7, steg 8</a>. Portalen slår på service endpointen
-    <code>Microsoft.Storage</code> i subnettet for deg.
+    <code>vm-klient</code> står i <code>klient</code>. Slipp inn subnettet <code>klient</code> også, slik du gjorde i
+    <a href="../uke-07/#lab">uke 7, steg 8</a>:
   </p>
+  <ol>
+    <li>
+      Åpne storage accounten som begynner på <code>stuke10</code>, og <b>Security + networking → Networking</b>. Trykk
+      <b>Manage</b> under <i>Public network access</i> på fanen <i>Public access</i>.
+    </li>
+    <li>Under <i>Virtual Networks</i> trykker du <b>Add a virtual network</b>, og velger <i>Add existing virtual network</i>.</li>
+    <li>
+      Under <i>Virtual networks</i> krysser du bare av for <code>vnet-klient</code>, og under <i>Subnets</i> bare for
+      <code>klient</code>. Trykk <b>Add</b>.
+    </li>
+    <li>Trykk <b>Save</b>. Portalen slår på service endpointen <code>Microsoft.Storage</code> i subnettet for deg, og det tar litt tid.</li>
+  </ol>
   <p>
     Kjører du <code>sjekk</code> på <code>vm-klient</code> igjen, får du <i>AuthorizationPermissionMismatch</i>. Brannmuren slipper nå forespørselen
     gjennom, men <code>vm-klient</code> har ingen rolle på storage accounten. Owner, Contributor og Reader ville heller
     ikke vært nok, for de gir bare rettigheter i kontrollplanet, ikke i dataplanet. For å lese blobene trengs
-    en datarolle som Storage Blob Data Reader. Gi den til <code>vm-klient</code> under <b>Access control (IAM) → Add
-    role assignment</b>, med <i>Managed identity</i> under <i>Members</i>. I testen tok det to og et halvt minutt før rollen virket.
+    en datarolle som Storage Blob Data Reader. Gi den til <code>vm-klient</code>:
   </p>
+  <ol>
+    <li>Åpne <b>Access control (IAM)</b> i storage accounten, og velg <b>Add → Add role assignment</b>.</li>
+    <li>På fanen <b>Role</b> velger du <code>Storage Blob Data Reader</code>, og trykker <b>Next</b>.</li>
+    <li>
+      På fanen <b>Members</b> velger du <i>Managed identity</i> under <i>Assign access to</i>. Trykk <b>Select
+      members</b>, velg <i>Virtual machine</i> under <i>Managed identity</i>, og velg <code>vm-klient</code>. Trykk
+      <b>Select</b>.
+    </li>
+    <li>Trykk <b>Review + assign</b> to ganger.</li>
+  </ol>
+  <p>I testen tok det to og et halvt minutt før rollen virket. Kjør <code>sjekk</code> igjen etterpå.</p>
 <pre><code>$ST = az storage account list -g $RG --query [0].name -o tsv
 az network vnet subnet update -g $RG --vnet-name vnet-klient -n klient --service-endpoints Microsoft.Storage --query provisioningState -o tsv
 az storage account network-rule add -g $RG --account-name $ST --vnet-name vnet-klient --subnet klient `
