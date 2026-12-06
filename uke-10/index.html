@@ -309,7 +309,8 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
   <p>
     <b>Oppgave:</b> <code>vm-klient</code> skal lese blobene i containeren <code>data</code> med sin managed identity,
     men får 403. Containeren ligger i storage accounten som begynner på <code>stuke10</code>, under <b>Data storage →
-    Containers</b>. Det er to feil: én i nettverket og én i rettighetene. Finn begge, og rett dem.
+    Containers</b>. Åpner du den i portalen, får du også 403. Det er ventet, og du trenger ikke rette det. Oppgaven
+    gjelder bare <code>vm-klient</code>. Det er to feil: én i nettverket og én i rettighetene. Finn begge, og rett dem.
   </p>
   <details><summary>Hint</summary><div>
   <p>
@@ -369,6 +370,7 @@ az role assignment list --scope $STID --query "[].roleDefinitionName" -o tsv</co
       <thead><tr><th>Symptom</th><th>Årsak og løsning</th></tr></thead>
       <tbody>
         <tr><td>Run command svarer <code>sjekk: not found</code></td><td>Du kjørte skriptet på <code>vm-app</code>. <code>sjekk</code> ligger bare på <code>vm-klient</code>, så åpne Run command der</td></tr>
+        <tr><td>Containeren <code>data</code> gir 403 når du åpner den i portalen</td><td>Portalen leser containeren fra din egen PC, og brannmuren på storage accounten slipper ikke inn din IP. Det trenger du ikke rette. Legger du til din IP, ser du containeren, men <code>vm-klient</code> kommer fortsatt ikke inn</td></tr>
         <tr><td>Deployen i steg 1 feiler med en melding om kvote</td><td>VM-er fra en tidligere uke står fortsatt. Kvoten er 10 vCPU-er per region, og labben bruker 4. Slett de gamle resource groupene</td></tr>
         <tr><td>Blobene gir fortsatt <i>AuthorizationPermissionMismatch</i> etter at rollen er gitt</td><td>Rollen virker først etter noen minutter. I testen tok det to og et halvt minutt</td></tr>
         <tr><td>Ingen alert i steg 2</td><td>Activity log kan bruke over 20 minutter på å få med seg hendelsen. Åpne <b>Activity log</b> på <code>vm-app</code>. Står ikke omstarten der med statusen <i>Succeeded</i>, kommer ikke alerten heller</td></tr>
