@@ -137,8 +137,23 @@ az deployment group create -g $RG --name miljo --template-file main.bicep --quer
     <code>vm-klient</code>. Bicep-fila legger det i <code>/usr/local/bin</code>. Det er dette skriptet du skal kjøre:
     åpne <code>vm-klient</code>, gå til <b>Operations → Run command → RunShellScript</b>, skriv bare
     <code>sjekk</code> i feltet, og trykk <b>Run</b>. Skriptet tester tre ting som <code>vm-klient</code> skal få
-    til, og første gang ser svaret slik ut:
+    til:
   </p>
+  <ul>
+    <li>
+      <b>Webserveren:</b> henter forsiden fra <code>vm-app</code> på <code>http://10.10.1.4</code>. Siden inneholder
+      bare navnet på VM-en, så svarer den, skriver skriptet ut <code>vm-app</code>.
+    </li>
+    <li>
+      <b>Navnet:</b> slår opp <code>web.uke10.intern</code> i den private DNS-sonen, og skriver ut IP-adressen navnet
+      peker på.
+    </li>
+    <li>
+      <b>Blobene:</b> henter en token for managed identityen til <code>vm-klient</code>, og prøver å liste blobene i
+      containeren <code>data</code> i storage accounten. Skriptet skriver ut HTTP-statusen og feilkoden fra storage.
+    </li>
+  </ul>
+  <p>Første gang feiler alle tre, og svaret ser slik ut:</p>
 <pre><code>Webserveren 10.10.1.4:        svarer ikke
 Navnet web.uke10.intern:      finnes ikke
 Blobene i containeren data:   403 AuthorizationFailure</code></pre>
