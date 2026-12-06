@@ -416,9 +416,13 @@ az role assignment list --scope $STID --query "[].roleDefinitionName" -o tsv</co
   <details><summary>Vis løsning</summary><div>
   <p>
     Storage accounten har låsen <code>ikke-slett</code> av typen <i>Delete</i>, som heter <code>CanNotDelete</code> i
-    API-et. En lås på én ressurs stopper også slettingen av resource groupen. Slett låsen under
-    <b>Settings → Locks</b> i storage accounten, og slett resource groupen på nytt.
+    API-et. En lås på én ressurs stopper også slettingen av resource groupen. Fjern den slik:
   </p>
+  <ol>
+    <li>Åpne storage accounten som begynner på <code>stuke10</code>, og <b>Settings → Locks</b>.</li>
+    <li>Velg <b>Delete</b> på raden for <code>ikke-slett</code>.</li>
+    <li>Kjør <code>az group delete</code> på nytt.</li>
+  </ol>
 <pre><code>az lock list -g $RG --query "[].{navn:name, level:level}" -o table
 $LOCK = az lock list -g $RG --query [0].id -o tsv
 az lock delete --ids $LOCK
