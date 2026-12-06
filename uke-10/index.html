@@ -188,12 +188,20 @@ az rest --method get --url "https://management.azure.com/subscriptions/$SUB/prov
   </p>
   <p>
     <b>Oppgave:</b> kjør skriptet <code>sjekk</code> på <code>vm-klient</code> med <b>Run command</b>, som i steg 1.
-    Det viser at webserveren på <code>vm-app</code> ikke svarer. Det er to feil. Finn begge, og rett dem.
+    Det viser at webserveren på <code>vm-app</code> ikke svarer. Det er to feil: én i forbindelsen mellom VNet-ene og
+    én i NSG-en til <code>vm-app</code>. Finn begge, og rett dem.
   </p>
-  <details><summary>Hint</summary><div>
+  <details><summary>Hint 1: forbindelsen</summary><div>
   <p>
-    Se på peeringene i begge VNet-ene. Bruk så <b>Network Watcher → IP flow verify</b> på <code>vm-app</code> med TCP,
-    <i>Inbound</i>, lokal port 80, remote IP <code>10.11.1.4</code> og remote port 50000.
+    Åpne <b>Virtual networks → vnet-app → Settings → Peerings</b>, og gjør det samme i <code>vnet-klient</code>.
+    Finnes peeringen i begge VNet-ene, og hvilken status har den?
+  </p>
+  </div></details>
+  <details><summary>Hint 2: NSG-en</summary><div>
+  <p>
+    Åpne <b>Network Watcher → Network diagnostic tools → IP flow verify</b>. Velg <code>vm-app</code>, TCP,
+    <i>Inbound</i>, local port 80, remote IP <code>10.11.1.4</code> og remote port 50000. Hvilken regel stopper
+    trafikken, og hvorfor blir den vurdert før regelen som skulle slippe den inn?
   </p>
   </div></details>
   <details><summary>Vis løsning</summary><div>
@@ -227,7 +235,9 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
     <code>vm-klient</code> viser at navnet ikke finnes der. Finn feilen, og rett den.
   </p>
   <details><summary>Hint</summary><div>
-  <p>Åpne sonen. Hvilke VNet-er kan slå opp i den?</p>
+  <p>
+    Åpne <b>Private DNS zones → uke10.intern → Virtual Network Links</b>. Hvilke VNet-er kan slå opp i sonen?
+  </p>
   </div></details>
   <details><summary>Vis løsning</summary><div>
   <p>
@@ -246,7 +256,7 @@ az network nsg rule update -g $RG --nsg-name nsg-app -n tillat-web --priority 10
   </p>
   <p>
     <b>Oppgave:</b> <code>vm-klient</code> skal lese blobene i containeren <code>data</code> med sin managed identity,
-    men får 403. Det er to feil. Finn begge, og rett dem.
+    men får 403. Det er to feil: én i nettverket og én i rettighetene. Finn begge, og rett dem.
   </p>
   <details><summary>Hint</summary><div>
   <p>
